@@ -8,6 +8,7 @@ JNx 系列产品辅助工具集合，数据均在本地处理，不上传任何�
 | --- | --- | --- |
 | BLE 分析 | 通过 Web Bluetooth API 实时连接 BLE 设备，采集并记录 ADC 数据 | [ble_analysis.html](ble_analysis.html) |
 | JNA 工具 | 自动连接 JNA 开头的 BLE 设备，并以 1000ms 间隔订阅 FFE1 数据 | [JNA_tools.html](JNA_tools.html) |
+| JNA mini 工具 | JNA mini 系列：单通道 22 字节协议（状态/时间/结果/计时/加样/完成/版本号/C/Bc/Bt/T） | [JNA_mini.html](JNA_mini.html) |
 | JNA Plus 工具 | JNA-Plus 系列：单通道 26 字节协议（状态/时间/结果/计时/加样/完成/版本号/T1~T6），FFE2 仅保留重启/关机 | [JNA_Plus_Tool.html](JNA_Plus_Tool.html) |
 | JNC 工具 | 连接 JNC 开头的 BLE 设备，通过 FFE2 命令轮询 12 通道数据（C/B/T） | [JNC_tools.html](JNC_tools.html) |
 | JNB 工具 | JNB 系列：单通道 27 字节协议，连接后自动更新数据并绘制 C/T2/B/T1 实时曲线；FFE2 支持点灯 T1~T4、重启、关机 | [JNB_Tool.html](JNB_Tool.html) |
@@ -23,6 +24,7 @@ JNx 系列产品辅助工具集合，数据均在本地处理，不上传任何�
 - [index.html](index.html) ：工具箱首页，展示所有工具入口卡片（可扩展）
 - [ble_analysis.html](ble_analysis.html) ：BLE 分析工具
 - [JNA_tools.html](JNA_tools.html) ：JNA 工具（FFE1 自动订阅）
+- [JNA_mini.html](JNA_mini.html) ：JNA mini 工具（22 字节协议，B 拆分为 Bc/Bt）
 - [JNA_Plus_Tool.html](JNA_Plus_Tool.html) ：JNA-Plus 工具（26 字节协议，FFE2 仅重启/关机）
 - [JNC_tools.html](JNC_tools.html) ：JNC 工具（FFE2 命令轮询）
 - [JNB_Tool.html](JNB_Tool.html) ：JNB 工具（27 字节协议，FFE2 点灯/重启/关机）
@@ -84,7 +86,7 @@ http://localhost:8000/
 node --test tests/*.test.js
 ```
 
-检查覆盖 JNB 数据曲线和自动更新状态、JNC 串口分包与连续帧、写入失败后的锁释放，以及 PWA 缓存隔离和二进制更新检测。BLE 与串口的设备时序仍需连接实物验证。
+检查覆盖 JNA mini 22 字节协议解析（Bc/Bt）、JNB 数据曲线和自动更新状态、JNC 串口分包与连续帧、写入失败后的锁释放，以及 PWA 缓存隔离和二进制更新检测。BLE 与串口的设备时序仍需连接实物验证。
 
 ## PWA 安装
 
