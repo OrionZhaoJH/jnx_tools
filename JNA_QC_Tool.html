@@ -899,7 +899,9 @@ const Utils = {
       }catch(err){
         lastErr=err;
         console.warn(`[JNA] gatt.connect 第 ${attempt+1} 次失败:`, err);
+        gattDisconnectFromRetry=true;
         try{ if(device.gatt.connected) device.gatt.disconnect(); }catch(e){}
+        setTimeout(()=>{ gattDisconnectFromRetry=false; }, 250);
         if(attempt<DELAYS.length) await sleep(DELAYS[attempt]);
       }
     }
@@ -908,6 +910,8 @@ const Utils = {
 
   // 完整流程：建链 → 发现特征 → 给出明确结论。返回是否就绪。
   async function connectAndDiscover(){
+    if(!device || !device.gatt) return false;
+    const devName=device.name||'未知设备';
     setStatus('connecting','');
     showBleNotice('正在连接…');
     const conn=await connectGattWithRetry();
@@ -921,27 +925,35 @@ const Utils = {
     }
     if(conn.attempt>0) console.info(`[JNA] 第 ${conn.attempt+1} 次尝试建链成功`);
     server=device.gatt;
-    setStatus('connected', device.name||'未知设备');
+    setStatus('connected', devName);
     await sleep(DISCOVER_SETTLE_MS);       // 等服务树就绪再做发现
-    if(!device.gatt.connected){
-      logToPanel('ERR','connect','建链后立即断开，正在重连…');
-      return await connectAndDiscover();
+    if(!device || !device.gatt || !device.gatt.connected){
+      logToPanel('ERR','connect','建链后立即断开，请重新连接');
+      if(device) resetConnectionUI(true);
+      showBleNotice('连接过程中设备已断开，请重新点「连接 BLE 设备」。');
+      return false;
     }
-    setStatus('discovering', device.name||'未知设备');
+    setStatus('discovering', devName);
     if(btnConnect) btnConnect.innerHTML='<span class="spinner"></span> 发现特征中…';
     const result=await discoverAllFeatures(server);
     if(btnConnect) btnConnect.textContent='🔗 连接 BLE 设备';
+    if(!device || !device.gatt || !device.gatt.connected){
+      logToPanel('ERR','connect','特征发现期间设备断开');
+      if(device) resetConnectionUI(true);
+      showBleNotice('连接过程中设备已断开，请重新点「连接 BLE 设备」。');
+      return false;
+    }
     // 连接成功后清空上一会话遗留的记录与日志
     resetSessionState();
     if(result.missing.length===0){
-      setStatus('connected', device.name||'未知设备');
+      setStatus('connected', devName);
       showBleNotice(null);
       logToPanel('SYS','discover',`特征发现完成：FFE1/FFE2 均已就绪（${result.ms}ms）`);
       // 自动更新勾选时由 applyFfe1Auto() 负责启动；否则沿用原「未暂停则启动」逻辑
       if(!await applyFfe1Auto() && !jnaPaused) await startFFE1Feed();
       return true;
     }
-    setStatus('partial', device.name||'未知设备');
+    setStatus('partial', devName);
     showBleNotice(`未发现特征：${result.missing.join('、')}。设备可能刚连上尚未就绪，可点「重试发现特征」。`, true);
     logToPanel('ERR','discover',`未发现：${result.missing.join('、')}（用时 ${result.ms}ms）`);
     return false;
@@ -1014,14 +1026,20 @@ const Utils = {
       showBleNotice('正在重新发现特征…');
       const result=await discoverAllFeatures(device.gatt);
       btnRetryDiscover.disabled=false;
+      if(!device || !device.gatt || !device.gatt.connected){
+        if(device) resetConnectionUI(true);
+        showBleNotice('设备已断开，请重新连接。');
+        return;
+      }
+      const devName=(device&&device.name)||'未知设备';
       if(result.missing.length===0){
-        setStatus('connected', device.name||'未知设备');
+        setStatus('connected', devName);
         showBleNotice(null);
         logToPanel('SYS','discover',`重试成功：FFE1/FFE2 均已就绪（${result.ms}ms）`);
         // 重试发现成功后同样按「自动更新 / 手动」决定是否启动
         if(!await applyFfe1Auto() && !jnaPaused) await startFFE1Feed();
       }else{
-        setStatus('partial', device.name||'未知设备');
+        setStatus('partial', devName);
         showBleNotice(`仍未发现：${result.missing.join('、')}。可断开后重新连接设备。`, true);
       }
     });
@@ -1044,6 +1062,10 @@ const Utils = {
   // 每次都手动点连接）。掉线后立即回到「未连接」，但保留 device 引用，
   // 这样用户点「连接」时可静默重连、不重复弹设备选择框。
   function onGattDisconnected(){
+    if(gattDisconnectFromRetry){
+      console.info('[BLE] 忽略重试清理产生的断开事件');
+      return;
+    }
     const wasUser=userDisconnect;
     userDisconnect=false;
     // 掉线一律彻底释放 device（fromUser=true），使下一次点「连接」必定重新弹出设备选择窗口
@@ -1108,6 +1130,8 @@ const Utils = {
   let connecting=false;
   // 注：掉线后不自动重连（用户要求手动重连），故无 reconnecting 标志。
   let userDisconnect=false;
+  // 重试清理时会主动 gatt.disconnect()，它触发的 gattserverdisconnected 不能当成意外掉线
+  let gattDisconnectFromRetry=false;
 
   function setStatus(state, name){
     // discovering = 已连接但特征还在发现中；partial = 连上了但特征不全

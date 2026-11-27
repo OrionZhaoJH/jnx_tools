@@ -1,11 +1,12 @@
 const CACHE_PREFIX = 'jnx-tools-';
-const CACHE_NAME = 'jnx-tools-v2-103';
+const CACHE_NAME = 'jnx-tools-v2-115';
 const ASSETS = [
   './',
   './index.html',
   './JNC_tools.html',
   './ble_analysis.html',
   './JNA_tools.html',
+  './JNA_mini.html',
   './JNA_Plus_Tool.html',
   './JNB_Tool.html',
   './jsqr.js',

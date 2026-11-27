@@ -498,8 +498,14 @@ const Utils = {
       showBleNotice('连接失败：多次尝试仍未建立 GATT 链路，请确认设备已开机并在范围内。');
       return false;
     }
+    if(!device || !device.gatt || !device.gatt.connected){
+      setStatus('disconnected','');
+      showBleNotice('连接过程中设备已断开，请重新连接。');
+      return false;
+    }
+    const devName=device.name||'未知设备';
     server=srv;
-    setStatus('discovering', device.name||'未知设备');
+    setStatus('discovering', devName);
 
     // 新设备连上：清空上一会话的 GATT 树与日志（页面上唯一清数据的地方，
     // 断开/掉线一律保留现场，方便回看）
@@ -510,7 +516,7 @@ const Utils = {
 
     let ffe1=null, missing=[];
     for(let attempt=1; attempt<=DISCOVER_ATTEMPTS; attempt++){
-      if(!device.gatt.connected){
+      if(!device || !device.gatt || !device.gatt.connected){
         // settle 期间掉线：补一次重连后立即再试
         showBleNotice('链路在发现前掉线，正在重连…');
         const again=await connectGattWithRetry();
@@ -531,13 +537,18 @@ const Utils = {
       break;
     }
 
+    if(!device || !device.gatt || !device.gatt.connected){
+      setStatus('disconnected','');
+      showBleNotice('连接过程中设备已断开，请重新连接。');
+      return false;
+    }
     if(ffe1){
-      setStatus('connected', device.name||'未知设备');
+      setStatus('connected', devName);
       showBleNotice('');
       return true;
     }
     // 链路在但关键特征缺失：不谎报"已连接"，也不静默
-    setStatus('partial', device.name||'未知设备');
+    setStatus('partial', devName);
     showBleNotice('已连接，但未发现 FFE1 特征'+(missing.length?`（缺失：${missing.join(' / ')}）`:'')+
       '，可能该设备不走 Nordic UART 协议；可点右侧重试，或到设备端确认服务是否已广播。', true);
     return false;
@@ -549,6 +560,7 @@ const Utils = {
    * 成功返回 server，失败返回 null。
    */
   async function connectGattWithRetry(){
+    if(!device || !device.gatt) return null;
     for(let attempt=1; attempt<=CONNECT_ATTEMPTS; attempt++){
       try{
         if(!device.gatt.connected) await device.gatt.connect();
@@ -582,6 +594,7 @@ const Utils = {
   btnRetryDiscover.addEventListener('click', async ()=>{
     if(connecting||!device) return;
     connecting=true;
+    const devName=(device&&device.name)||'未知设备';
     syncConnectButtons();
     showBleNotice('正在重新发现特征…');
     try{
@@ -592,15 +605,20 @@ const Utils = {
         await sleep(DISCOVER_SETTLE_MS);
       }
       const res=await discoverGATT(server);
+      if(!device || !device.gatt || !device.gatt.connected){
+        setStatus('disconnected','');
+        showBleNotice('设备已断开，请重新连接。');
+        return;
+      }
       if(res.ffe1){
-        setStatus('connected', device.name||'未知设备');
+        setStatus('connected', devName);
         showBleNotice('');
       }else{
-        setStatus('partial', device.name||'未知设备');
+        setStatus('partial', devName);
         showBleNotice('仍未发现 FFE1 特征'+(res.missing.length?`（缺失：${res.missing.join(' / ')}）`:'')+'。');
       }
     }catch(err){
-      setStatus('partial', device.name||'未知设备');
+      setStatus('partial', devName);
       showBleNotice('重新发现失败：'+(err&&err.message||err));
     }finally{
       connecting=false;

@@ -1448,7 +1448,9 @@ const btnSerialClearData=document.getElementById('btnSerialClearData');
         lastErr=err;
         console.warn(`[BLE] gatt.connect 第 ${attempt+1} 次失败:`, err);
         // 尝试断掉残留连接，避免下次 connect 直接抛 "already connected"
+        gattDisconnectFromRetry=true;
         try{ if(device.gatt.connected) device.gatt.disconnect(); }catch(e){}
+        setTimeout(()=>{ gattDisconnectFromRetry=false; }, 250);
         if(attempt<DELAYS.length) await sleep(DELAYS[attempt]);
       }
     }
@@ -1457,6 +1459,8 @@ const btnSerialClearData=document.getElementById('btnSerialClearData');
 
   // 完整流程：建链 → 发现特征 → 给出明确结论。返回是否就绪。
   async function connectAndDiscover(){
+    if(!device || !device.gatt) return false;
+    const devName=device.name||'未知设备';
     setStatus('connecting','');
     showBleNotice('正在连接…');
     const conn=await connectGattWithRetry();
@@ -1472,26 +1476,34 @@ const btnSerialClearData=document.getElementById('btnSerialClearData');
     if(conn.attempt>0) console.info(`[BLE] 第 ${conn.attempt+1} 次尝试建链成功`);
 
     server=device.gatt;
-    setStatus('connected', device.name||'未知设备');
+    setStatus('connected', devName);
     // 服务树在 connect() 返回后仍可能未就绪 → 给一小段稳定时间再做发现
     await sleep(DISCOVER_SETTLE_MS);
-    // 等一小段后若又掉线，说明是「连上立刻断开」，直接重来一次
-    if(!device.gatt.connected){
-      logToPanel('CMD-Err','connect','建链后立即断开，正在重连…');
-      return await connectAndDiscover();
+    // 等一小段后若又掉线，说明是「连上立刻断开」，不再递归重连
+    if(!device || !device.gatt || !device.gatt.connected){
+      logToPanel('CMD-Err','connect','建链后立即断开，请重新连接');
+      if(device) onDeviceLost(true);
+      showBleNotice('连接过程中设备已断开，请重新点「连接 BLE 设备」。');
+      return false;
     }
 
-    setStatus('discovering', device.name||'未知设备');
+    setStatus('discovering', devName);
     if(btnConnect) btnConnect.innerHTML='<span class="spinner"></span> 发现特征中…';
     const result=await discoverAllFeatures(server);
     if(btnConnect) btnConnect.textContent='🔗 连接 BLE 设备';
+    if(!device || !device.gatt || !device.gatt.connected){
+      logToPanel('CMD-Err','connect','特征发现期间设备断开');
+      if(device) onDeviceLost(true);
+      showBleNotice('连接过程中设备已断开，请重新点「连接 BLE 设备」。');
+      return false;
+    }
 
     // 新设备连上（含特征不全的情况）：清空上一会话的数据与日志。
     // 这是页面上唯一清数据的地方 —— 断开/掉线一律保留现场，方便回看结果。
     resetSessionState();
 
     if(result.missing.length===0){
-      setStatus('connected', device.name||'未知设备');
+      setStatus('connected', devName);
       showBleNotice(null);
       logToPanel('CMD','connect',`特征发现完成：FFE1/FFE2/FFE4 均已就绪（${result.ms}ms）`);
       logToPanel('CMD','chart','已清空上一台设备的数据与日志（新设备连接）');
@@ -1500,7 +1512,7 @@ const btnSerialClearData=document.getElementById('btnSerialClearData');
       return true;
     }
     // 部分缺失：明确告知缺哪个 + 提供重试，不再静默
-    setStatus('partial', device.name||'未知设备');
+    setStatus('partial', devName);
     const names=result.missing.join('、');
     showBleNotice(`未发现特征：${names}。设备可能刚连上尚未就绪，可点「重试发现特征」。`);
     logToPanel('CMD-Err','discover',`未发现：${names}（用时 ${result.ms}ms）`);
@@ -1583,21 +1595,27 @@ const btnSerialClearData=document.getElementById('btnSerialClearData');
         showBleNotice('设备未连接，请点「连接 BLE 设备」重新选择设备连接。');
         return;
       }
+      const devName=(device&&device.name)||'未知设备';
       btnRetryDiscover.disabled=true;
       showBleNotice('正在重新发现特征…');
       try{
         const result=await discoverAllFeatures(device.gatt);
+        if(!device || !device.gatt || !device.gatt.connected){
+          if(device) onDeviceLost(true);
+          showBleNotice('设备已断开，请重新连接。');
+          return;
+        }
         if(result.missing.length===0){
-          setStatus('connected', device.name||'未知设备');
+          setStatus('connected', devName);
           showBleNotice(null);
           setCmdResult?.(null,null,null);
           logToPanel('CMD','discover',`重试成功：FFE1/FFE2/FFE4 均已就绪（${result.ms}ms）`);
         }else{
-          setStatus('partial', device.name||'未知设备');
+          setStatus('partial', devName);
           showBleNotice(`仍未发现：${result.missing.join('、')}。可断开后重新连接设备。`, true);
         }
       }catch(err){
-        setStatus('partial', device.name||'未知设备');
+        setStatus('partial', devName);
         showBleNotice('重新发现失败：'+(err&&err.message||err));
       }finally{
         btnRetryDiscover.disabled=false;
@@ -1631,6 +1649,10 @@ const btnSerialClearData=document.getElementById('btnSerialClearData');
   // 使下一次点「连接」必定重新弹出设备选择窗口（用户明确要求：每次都自己选设备）。
   // 绝不自动重连、也不用保留的 device 静默重连。
   function onGattDisconnected(){
+    if(gattDisconnectFromRetry){
+      console.info('[BLE] 忽略重试清理产生的断开事件');
+      return;
+    }
     const wasUser=userDisconnect;
     userDisconnect=false;
     // 始终按「彻底释放」处理：fromUser=true 保证 device=null
@@ -1779,6 +1801,8 @@ const btnSerialClearData=document.getElementById('btnSerialClearData');
   const DISCOVER_RETRY_DELAYS=[200,450];  // 第 1/2 次失败后的等待
   let connecting=false;           // 连接流程进行中（含建链/发现）
   let userDisconnect=false;       // 本次掉线是否由用户主动触发
+  // 重试清理时会主动 gatt.disconnect()，它触发的 gattserverdisconnected 不能当成意外掉线
+  let gattDisconnectFromRetry=false;
   // 注：掉线后**不自动重连**（用户明确要求手动重连），故无 RECONNECT_* 常量与 reconnecting 标志。
   //     意外掉线时保留 device 引用，用户点「连接」即可静默重连（不重复弹设备选择框）。
 
