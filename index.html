@@ -48,12 +48,6 @@
     display:flex;flex-direction:column;gap:20px;
   }
 
-  /* ---- 分类分区（工具 / 质检工具各一组瀑布流） ---- */
-  .tool-section{margin-top:56px;padding-top:44px;border-top:1px solid var(--border);}
-  .tool-section .section-head{margin-bottom:24px;}
-  .tool-section h2{font-size:1.4rem;font-weight:700;letter-spacing:-.01em;display:flex;align-items:center;gap:10px;}
-  .tool-section h2 .icon{font-size:1.3rem;}
-  .tool-section .section-head p{color:var(--text-muted);font-size:.9rem;margin-top:6px;}
 
   .tool-card{
     background:var(--surface);border-radius:var(--radius);
@@ -186,14 +180,6 @@
   </header>
 
   <div class="tool-grid" id="toolGrid"></div>
-
-  <section class="tool-section">
-    <div class="section-head">
-      <h2><span class="icon">🧪</span> JNx 质检工具</h2>
-      <p>产线与实验室用的质检采集工具：多组 C/B/T 读数直接汇总成表格，可一键复制到 Excel</p>
-    </div>
-    <div class="tool-grid" id="qcGrid"></div>
-  </section>
 </div>
 
 <footer>JNx 工具箱 · 数据均在本地处理 · 不上传任何数据</footer>
@@ -287,31 +273,12 @@ const TOOLS = [
 ];
 
 /* ================================================================
- *  质检工具（首页第二个分区，与上方工具箱分开，独立瀑布流）
- *  字段与 TOOLS 完全一致
- * ================================================================ */
-const QC_TOOLS = [
-  {
-    id: 'jna-qc-tool',
-    title: 'JNA 质检工具',
-    icon: '✅',
-    desc: '连接 JNA 开头的 BLE 设备，左右两组各读取 N 次 C/B/T，汇总成 3 行表格一键复制进 Excel',
-    href: './JNA_QC_Tool.html',
-    accent: '#10b981',
-    accentSoft: '#ecfdf5',
-    tags: ['JNA', 'BLE', '质检', '导出 Excel'],
-    enabled: true,
-  },
-  // ---- 后续新增质检工具在此添加 ----
-];
-
-/* ================================================================
  *  Render tool cards
  * ================================================================ */
 (function(){
   /* ---- 瀑布流：先按序生成卡片，再依次放进「当前最矮的一列」 ----
    * 列数由容器宽度决定（每列至少 MIN_CARD_WIDTH，最多 MAX_COLS 列），
-   * 窗口尺寸变化时重新分列。首页有「工具箱」「质检工具」两组独立的瀑布流。 */
+   * 窗口尺寸变化时重新分列。 */
   const MIN_CARD_WIDTH = 300;
   const COL_GAP = 20;   // 与 .tool-grid / .tool-col 的 gap 保持一致
   const MAX_COLS = 4;
@@ -382,7 +349,6 @@ const QC_TOOLS = [
   }
 
   mountWaterfall(document.getElementById('toolGrid'), TOOLS);
-  mountWaterfall(document.getElementById('qcGrid'), QC_TOOLS);
 
   let resizeTimer = null;
   window.addEventListener('resize', () => {

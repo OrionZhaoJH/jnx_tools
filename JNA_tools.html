@@ -754,10 +754,10 @@
         </div>
       </div>
 
-      <!-- 质检测试 (FFE2)：批量读取左右两组 C/B/T，汇总为 3 行表 -->
+      <!-- 质控条测试 (FFE2)：批量读取左右两组 C/B/T，汇总为 3 行表 -->
       <div class="card" id="qcTest">
         <div class="card-title">
-          <span>质检测试 (FFE2)</span>
+          <span>质控条测试 (FFE2)</span>
           <span class="qc-status" style="margin-left:auto;">日志见上方命令交互</span>
         </div>
 
@@ -963,7 +963,7 @@ const Utils = {
   const btnQcCopy=document.getElementById('btnQcCopy');
   const btnQcClear=document.getElementById('btnQcClear');
   const qcCopyResult=document.getElementById('qcCopyResult');
-  // 质检测试控件并入 FFE2 控件表：FFE2 未就绪或命令忙时统一禁用
+  // 质控条测试控件并入 FFE2 控件表：FFE2 未就绪或命令忙时统一禁用
   ffe2Controls.push(qcUi.left.count,qcUi.left.start,qcUi.right.count,qcUi.right.start);
 
   // State
@@ -994,7 +994,7 @@ const Utils = {
   let rawQueryBusy=false;
   let rawAbort=false;
   let rawRafId=0;
-  // 质检测试（FFE2 0x06/0x02）
+  // 质控条测试（FFE2 0x06/0x02）
   let qcRunning=false;
 
   // 初始化可拖拽高度日志区
