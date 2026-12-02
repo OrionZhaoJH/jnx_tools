@@ -370,6 +370,48 @@
     .raw-end-field{flex-basis:100%;}
   }
 
+  /* ---- 质检读取：左右两组（各自 延时/尝试次数/读取数量 + 开始测试） ---- */
+  .qc-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start;margin-top:4px;}
+  @media(max-width:760px){.qc-grid{grid-template-columns:1fr;}}
+  .qc-panel{
+    border:1.5px solid var(--border);border-radius:12px;padding:14px;
+    background:var(--surface);display:flex;flex-direction:column;gap:10px;
+    transition:border-color .2s,box-shadow .2s;
+  }
+  .qc-panel.running{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft);}
+  .qc-panel-head{display:flex;align-items:center;gap:8px;font-size:.95rem;font-weight:600;color:var(--text);}
+  .qc-panel-badge{font-size:.7rem;font-weight:500;padding:1px 8px;border-radius:999px;background:var(--bg);color:var(--text-muted);}
+  .qc-actions{margin-bottom:0;}
+  .qc-status{font-size:.78rem;color:var(--text-muted);}
+  .qc-status.info{color:var(--accent);}
+  .qc-status.ok{color:var(--success);}
+  .qc-status.warn{color:var(--warn);}
+  .qc-status.err{color:var(--danger);}
+  .qc-readout{border:1px solid var(--border);border-radius:8px;max-height:300px;overflow:auto;background:var(--surface);}
+  .qc-empty{color:var(--text-light);font-size:.8rem;text-align:center;padding:12px 0;}
+  .qc-table{border-collapse:collapse;width:100%;font-size:.8rem;font-family:'Consolas','Monaco',monospace;}
+  .qc-table th,.qc-table td{padding:4px 8px;border-bottom:1px solid var(--border);text-align:right;white-space:nowrap;}
+  .qc-table thead th{position:sticky;top:0;background:var(--bg);color:var(--text-muted);font-weight:600;z-index:1;}
+  .qc-table td{color:var(--text);}
+  .qc-table .qc-idx{color:var(--text-light);text-align:center;font-weight:400;}
+  .qc-table .qc-rowhead{text-align:center;color:var(--text-muted);font-weight:600;}
+  /* C/B/T 沿用实时曲线的系列配色：#5585D9 蓝 / #50CCC0 青 / #FC6C71 珊瑚红 */
+  .qc-table th.qc-c,.qc-table td.qc-c{color:#5585D9;}
+  .qc-table th.qc-b,.qc-table td.qc-b{color:#50CCC0;}
+  .qc-table th.qc-t,.qc-table td.qc-t{color:#FC6C71;}
+  .qc-table .qc-group{text-align:center;color:var(--accent);}
+  .qc-table tbody tr:last-child th,.qc-table tbody tr:last-child td{border-bottom:none;}
+  .qc-summary{margin-top:18px;border-top:1.5px solid var(--border);padding-top:14px;}
+  .qc-summary[hidden]{display:none;}
+  .qc-summary-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;}
+  .qc-summary-title{font-weight:600;font-size:.95rem;}
+  .qc-summary-info{font-size:.78rem;color:var(--text-muted);}
+  .qc-summary-actions{margin-left:auto;display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;}
+  .qc-summary-scroll{overflow:auto;max-height:340px;border:1px solid var(--border);border-radius:8px;}
+  .qc-copy-result{font-size:.78rem;color:var(--text-muted);}
+  .qc-copy-result.ok{color:var(--success);}
+  .qc-copy-result.err{color:var(--danger);}
+
   /* 实时数据曲线图（FFE1 卡片底部）：单通道一张图，画 C/B/T 三条线，默认折叠 */
   .rt-chart-section{margin-top:16px;border-top:1.5px solid var(--border);padding-top:12px;}
   .rt-chart-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;
@@ -712,6 +754,58 @@
         </div>
       </div>
 
+      <!-- 质检测试 (FFE2)：批量读取左右两组 C/B/T，汇总为 3 行表 -->
+      <div class="card" id="qcTest">
+        <div class="card-title">
+          <span>质检测试 (FFE2)</span>
+          <span class="qc-status" style="margin-left:auto;">日志见上方命令交互</span>
+        </div>
+
+        <p class="cmd-card-desc">主指令 0x06 / 从指令 0x02（普通测试）。点「开始测试」后按「读取数量」逐行读取，每行都是「发送命令 → 等待 900ms → 回读 C/B/T」；某次没有有效返回时最多重试 3 次（每次重试都会重新发送命令）。左右两侧都完成后，下方出现 3 行 × 两侧列数的汇总表，可一键复制进 Excel。</p>
+
+        <div class="qc-grid">
+          <!-- 左侧 -->
+          <div class="qc-panel" id="qcPanelLeft">
+            <div class="qc-panel-head"><span>左侧</span><span class="qc-panel-badge">场景 1</span></div>
+            <div class="cmd-card-actions qc-actions">
+              <label class="cmd-field">读取数量<input type="number" id="qcCountLeft" class="cmd-input" value="10" min="1" max="200"></label>
+            </div>
+            <div class="cmd-card-actions qc-actions">
+              <button class="btn btn-primary btn-sm" id="qcStartLeft" type="button">开始测试</button>
+              <span class="qc-status" id="qcStatusLeft">等待测试…</span>
+            </div>
+            <div class="qc-readout" id="qcReadoutLeft"><div class="qc-empty">等待测试…</div></div>
+          </div>
+
+          <!-- 右侧 -->
+          <div class="qc-panel" id="qcPanelRight">
+            <div class="qc-panel-head"><span>右侧</span><span class="qc-panel-badge">场景 2</span></div>
+            <div class="cmd-card-actions qc-actions">
+              <label class="cmd-field">读取数量<input type="number" id="qcCountRight" class="cmd-input" value="10" min="1" max="200"></label>
+            </div>
+            <div class="cmd-card-actions qc-actions">
+              <button class="btn btn-primary btn-sm" id="qcStartRight" type="button">开始测试</button>
+              <span class="qc-status" id="qcStatusRight">等待测试…</span>
+            </div>
+            <div class="qc-readout" id="qcReadoutRight"><div class="qc-empty">等待测试…</div></div>
+          </div>
+        </div>
+
+        <!-- 汇总表：3 行（C/B/T）× (左侧数量 + 右侧数量) 列 -->
+        <div class="qc-summary" id="qcSummary" hidden>
+          <div class="qc-summary-head">
+            <span class="qc-summary-title">汇总结果</span>
+            <span class="qc-summary-info" id="qcSummaryInfo"></span>
+            <span class="qc-summary-actions">
+              <button class="btn btn-primary btn-sm" id="btnQcCopy" type="button">复制</button>
+              <button class="btn btn-sm" id="btnQcClear" type="button">清空</button>
+              <span class="qc-copy-result" id="qcCopyResult"></span>
+            </span>
+          </div>
+          <div class="qc-summary-scroll"><table class="qc-table qc-summary-table" id="qcSummaryTable"></table></div>
+        </div>
+      </div>
+
     </div>
   </div>
 
@@ -844,6 +938,34 @@ const Utils = {
   const rawTooltip=document.getElementById('rawTooltip');
   // rawLineSelect / btnRawQuery 由 refreshRawControls() 按 FFE4 就绪状态单独管理
 
+  // 质检读取：左右两组（同一场景各读 N 次，下面汇总成一张表）
+  const qcUi={
+    left:{
+      panel:document.getElementById('qcPanelLeft'),
+      count:document.getElementById('qcCountLeft'),
+      start:document.getElementById('qcStartLeft'),
+      status:document.getElementById('qcStatusLeft'),
+      readout:document.getElementById('qcReadoutLeft'),
+      planned:0,
+    },
+    right:{
+      panel:document.getElementById('qcPanelRight'),
+      count:document.getElementById('qcCountRight'),
+      start:document.getElementById('qcStartRight'),
+      status:document.getElementById('qcStatusRight'),
+      readout:document.getElementById('qcReadoutRight'),
+      planned:0,
+    },
+  };
+  const qcSummary=document.getElementById('qcSummary');
+  const qcSummaryInfo=document.getElementById('qcSummaryInfo');
+  const qcSummaryTable=document.getElementById('qcSummaryTable');
+  const btnQcCopy=document.getElementById('btnQcCopy');
+  const btnQcClear=document.getElementById('btnQcClear');
+  const qcCopyResult=document.getElementById('qcCopyResult');
+  // 质检测试控件并入 FFE2 控件表：FFE2 未就绪或命令忙时统一禁用
+  ffe2Controls.push(qcUi.left.count,qcUi.left.start,qcUi.right.count,qcUi.right.start);
+
   // State
   let device=null, server=null;
   let ffe2Char=null;
@@ -872,6 +994,8 @@ const Utils = {
   let rawQueryBusy=false;
   let rawAbort=false;
   let rawRafId=0;
+  // 质检测试（FFE2 0x06/0x02）
+  let qcRunning=false;
 
   // 初始化可拖拽高度日志区
   function initResizable(logEl){
@@ -1215,7 +1339,8 @@ const Utils = {
     rawRx.active=false;
     rawRx.bytes.length=0;
     rawQueryBusy=false;
-    stopFFE1Poll();
+    stopFFE1Poll();    qcRunning=false;
+
     // 复位 FFE2/FFE4 特征引用（数据与日志保留）
     ffe2Char=null;
     ffe4Char=null;
@@ -1338,6 +1463,8 @@ const Utils = {
     // 实时曲线：清空上一台设备的数据，否则新旧曲线会接在同一条线上
     if(typeof clearRtChartData==='function') clearRtChartData();
     clearRawData();
+    resetQcResults();
+    qcRunning=false;
     // 注意：连接状态由调用方（连接成功设为 connected / 断线事件设为 disconnected）管理，此处不修改
   }
 
@@ -2680,6 +2807,261 @@ const Utils = {
   const logCard=document.getElementById('logCard');
   const logCardToggle=document.getElementById('logCardToggle');
   logCardToggle.addEventListener('click',()=>{ logCard.classList.toggle('collapsed'); });
+
+  // ---- 质检读取（左右两组各读 N 次 C/B/T，再汇总成一张 3 行表）----
+  const QC_MAIN=0x06, QC_SUB=0x01, QC_MODE_NORMAL=0x02;  // 普通测试：主指令 0x06 / 从指令 0x02
+  // 固件已优化：每次读取固定间隔 900ms，单行最多重试 3 次（不再单独设置）
+  const QC_DELAY_MS=900, QC_ATTEMPTS=3;
+  const qcValues={left:[], right:[]};   // 每侧已读到的 {C,B,T}，失败行为 null
+
+  // 回读帧校验：主指令 0x06、从指令 0x11、载荷 6 字节（C/B/T 各 uint16）
+  function qcParseFrame(dv){
+    const p=parseCmdResponse(dv);
+    return (p && p.main===QC_MAIN && p.sub===0x11 && p.data.length===6) ? p : null;
+  }
+
+  // 在通知缓存里找最近一条符合 QC 格式的帧（缓存已在本轮发送前清空）
+  function qcScanBuffer(){
+    for(let i=ffe2ResponseBuffer.length-1; i>=0; i--){
+      const p=qcParseFrame(ffe2ResponseBuffer[i]);
+      if(p) return p;
+    }
+    return null;
+  }
+
+  /**
+   * 回读一次 C/B/T：设备一问一答，每次回读前都先发送一次「普通测试」命令。
+   * 发送后等 delayMs，再 readValue（不支持 read 时等通知帧）；单次失败重试时同样重发命令。
+   * 返回 {values:{C,B,T}|null, raw:string}
+   */
+  async function qcReadOnce(delayMs, attempts){
+    let lastRaw='';
+    for(let attempt=1; attempt<=attempts; attempt++){
+      ffe2ResponseBuffer.length=0;   // 丢掉上一条命令的残留帧
+      try{
+        await writeCmdRaw(buildFrame(QC_MAIN, QC_SUB, [QC_MODE_NORMAL]));
+      }catch(err){
+        logCmd('发送失败', err.message);
+        if(!ffe2Char) return {values:null, raw:lastRaw};
+      }
+      console.log('[JNA] 等待 '+delayMs+'ms 后回读（第 '+attempt+' 次）...');
+      await sleep(delayMs);
+      if(!ffe2Char) return {values:null, raw:lastRaw};
+
+      // 1) 先直接读特征值（FFE2 支持 read 时）
+      if(ffe2Char.properties.read){
+        try{
+          const dv=await ffe2Char.readValue();
+          lastRaw=formatDataView(dv);
+          console.log('[JNA] readValue 回读:', lastRaw);
+          logCmd('接收', lastRaw);
+          const p=qcParseFrame(dv);
+          if(p) return {values:parseCbtValues(p.data), raw:p.hex};
+        }catch(err){
+          console.warn('[JNA] readValue 失败:', err.message);
+          logCmd('读取失败', err.message);
+        }
+      }else{
+        console.log('[JNA] FFE2 不支持 read，改用通知帧');
+      }
+
+      // 2) 读不到就用通知：先查缓存，再最多等 300ms（响应可能比延时稍晚）
+      let p=qcScanBuffer();
+      for(let t=0; !p && t<6; t++){
+        await sleep(50);
+        p=qcScanBuffer();
+      }
+      if(p){
+        console.log('[JNA] 通知帧:', p.hex);
+        return {values:parseCbtValues(p.data), raw:p.hex};
+      }
+      console.log('[JNA] 第 '+attempt+' 次未拿到有效帧');
+    }
+    return {values:null, raw:lastRaw};
+  }
+
+  function qcCell(v){
+    return (v===null || v===undefined || v==='') ? '—' : String(v);
+  }
+
+  function setQcStatus(side, text, type){
+    const el=qcUi[side].status;
+    if(!el) return;
+    el.textContent=text;
+    el.className='qc-status'+(type?(' '+type):'');
+  }
+
+  // 单侧本次读取结果：读取数量行 × (C/B/T) 三列
+  function renderQcReadout(side){
+    const ui=qcUi[side];
+    if(!ui.readout) return;
+    const vals=qcValues[side];
+    const total=Math.max(vals.length, ui.planned||0);
+    if(!total){
+      ui.readout.innerHTML='<div class="qc-empty">等待测试…</div>';
+      return;
+    }
+    let html='<table class="qc-table"><thead><tr><th class="qc-idx">#</th><th class="qc-c">C</th><th class="qc-b">B</th><th class="qc-t">T</th></tr></thead><tbody>';
+    for(let i=0; i<total; i++){
+      const v=vals[i]||null;
+      html+='<tr><td class="qc-idx">'+(i+1)+'</td>'
+          + '<td class="qc-c">'+qcCell(v&&v.C)+'</td>'
+          + '<td class="qc-b">'+qcCell(v&&v.B)+'</td>'
+          + '<td class="qc-t">'+qcCell(v&&v.T)+'</td></tr>';
+    }
+    ui.readout.innerHTML=html+'</tbody></table>';
+  }
+
+  // 汇总表：3 行（C/B/T）× (左侧数量 + 右侧数量) 列；两侧数量不同时按实际列数
+  function renderQcSummary(){
+    const L=qcValues.left, R=qcValues.right;
+    if(!L.length || !R.length){
+      if(qcSummary) qcSummary.hidden=true;
+      if(qcSummaryTable) qcSummaryTable.innerHTML='';
+      if(qcSummaryInfo) qcSummaryInfo.textContent='';
+      return;
+    }
+    const nL=L.length, nR=R.length, total=nL+nR;
+    if(qcSummary) qcSummary.hidden=false;
+    if(qcSummaryInfo) qcSummaryInfo.textContent='3 行 × '+total+' 列（左 '+nL+' + 右 '+nR+'）';
+
+    let head='<thead><tr><th class="qc-rowhead" rowspan="2">值</th>'
+      + '<th class="qc-group" colspan="'+nL+'">左侧</th>'
+      + '<th class="qc-group" colspan="'+nR+'">右侧</th></tr><tr>';
+    for(let i=1; i<=nL; i++) head+='<th class="qc-idx">'+i+'</th>';
+    for(let i=1; i<=nR; i++) head+='<th class="qc-idx">'+i+'</th>';
+    head+='</tr></thead>';
+
+    let body='<tbody>';
+    for(const k of ['C','B','T']){
+      body+='<tr><th class="qc-rowhead qc-'+k.toLowerCase()+'">'+k+'</th>';
+      for(const arr of [L,R]){
+        for(const v of arr){ body+='<td class="qc-'+k.toLowerCase()+'">'+(v?String(v[k]):'')+'</td>'; }
+      }
+      body+='</tr>';
+    }
+    body+='</tbody>';
+    if(qcSummaryTable) qcSummaryTable.innerHTML=head+body;
+  }
+
+  // 复制内容：3 行 × (左+右) 列纯数值，Tab 分隔 → 直接粘进 Excel
+  function qcTableTsv(){
+    const rows=[];
+    for(const k of ['C','B','T']){
+      const cells=[];
+      for(const arr of [qcValues.left, qcValues.right]){
+        for(const v of arr) cells.push(v ? String(v[k]) : '');
+      }
+      rows.push(cells.join('\t'));
+    }
+    return rows.join('\n');
+  }
+
+  let qcCopyTimer=null;
+  function flashQcCopy(text, type){
+    if(!qcCopyResult) return;
+    qcCopyResult.textContent=text;
+    qcCopyResult.className='qc-copy-result'+(type?(' '+type):'');
+    clearTimeout(qcCopyTimer);
+    qcCopyTimer=setTimeout(()=>{
+      if(qcCopyResult){ qcCopyResult.textContent=''; qcCopyResult.className='qc-copy-result'; }
+    }, 2400);
+  }
+
+  const QC_COPY_TIP='3 行 × ';
+  async function copyQcTable(){
+    if(!qcValues.left.length || !qcValues.right.length){
+      flashQcCopy('左右两侧都测完才能复制', 'err');
+      return;
+    }
+    const text=qcTableTsv();
+    const okText=QC_COPY_TIP+(qcValues.left.length+qcValues.right.length)+' 列已复制';
+    try{
+      await navigator.clipboard.writeText(text);
+      flashQcCopy(okText, 'ok');
+      return;
+    }catch(err){ /* 非安全上下文 / 无剪贴板权限时走下面的兜底 */ }
+    try{
+      const ta=document.createElement('textarea');
+      ta.value=text;
+      ta.style.position='fixed'; ta.style.top='-1000px'; ta.style.opacity='0';
+      document.body.appendChild(ta);
+      ta.focus(); ta.select();
+      const ok=document.execCommand('copy');
+      document.body.removeChild(ta);
+      if(ok) flashQcCopy(okText, 'ok');
+      else flashQcCopy('复制失败，请改用桌面浏览器重试', 'err');
+    }catch(err2){
+      flashQcCopy('复制失败：'+err2.message, 'err');
+    }
+  }
+
+  function resetQcResults(){
+    qcValues.left=[];
+    qcValues.right=[];
+    qcUi.left.planned=0;
+    qcUi.right.planned=0;
+    if(qcUi.left.panel) qcUi.left.panel.classList.remove('running');
+    if(qcUi.right.panel) qcUi.right.panel.classList.remove('running');
+    setQcStatus('left','等待测试…','');
+    setQcStatus('right','等待测试…','');
+    renderQcReadout('left');
+    renderQcReadout('right');
+    renderQcSummary();
+    if(qcCopyResult){ qcCopyResult.textContent=''; qcCopyResult.className='qc-copy-result'; }
+  }
+
+  /**
+   * 一侧的完整测试：按「读取数量」逐行读取，每行都「发送命令 → 等待 900ms → 回读」；
+   * 单行无有效值（无回读值 / 格式不符）时最多重试 3 次，每次都重新发送命令；
+   * 始终拿不到有效值的行记为「—」。
+   */
+  async function runQc(side){
+    if(qcRunning || cmdBusy) return;
+    if(!ffe2Char){ setQcStatus(side, 'FFE2 未就绪', 'err'); return; }
+    const ui=qcUi[side];
+    const count=Math.max(1, Math.min(200, parseInt(ui.count.value,10)||10));
+    ui.count.value=count; // 回写规整后的值
+
+    qcRunning=true;
+    qcValues[side]=[];
+    ui.planned=count;
+    if(ui.panel) ui.panel.classList.add('running');
+    setBusy(true);
+    setQcStatus(side, '测试中 0/'+count+'…', 'info');
+    renderQcReadout(side);
+    renderQcSummary();
+    let failed=0;
+    try{
+      for(let i=0; i<count; i++){
+        setQcStatus(side, '测试中 '+(i+1)+'/'+count+'…', 'info');
+        const r=await qcReadOnce(QC_DELAY_MS, QC_ATTEMPTS);   // 每次读取前都会重新发送命令
+        qcValues[side].push(r.values);
+        if(!r.values) failed++;
+        renderQcReadout(side);
+        if(!ffe2Char || !device || !device.gatt.connected) throw new Error('连接已断开');
+      }
+      setQcStatus(side, failed
+        ? ('完成 · '+(count-failed)+'/'+count+' 有效（'+failed+' 次无有效返回）')
+        : ('完成 · '+count+'/'+count), failed?'warn':'ok');
+    }catch(err){
+      setQcStatus(side, '中断：'+((err && err.message) || err), 'err');
+    }finally{
+      qcRunning=false;
+      ui.planned=qcValues[side].length;
+      if(ui.panel) ui.panel.classList.remove('running');
+      setBusy(false);
+      refreshFeatureState();
+      renderQcReadout(side);
+      renderQcSummary();
+    }
+  }
+
+  if(qcUi.left.start) qcUi.left.start.addEventListener('click', ()=>runQc('left'));
+  if(qcUi.right.start) qcUi.right.start.addEventListener('click', ()=>runQc('right'));
+  if(btnQcCopy) btnQcCopy.addEventListener('click', copyQcTable);
+  if(btnQcClear) btnQcClear.addEventListener('click', resetQcResults);
+
 
   // ---- Pause/Resume JNA parsing ----
   // 自动更新开关：勾上 → 立刻按自动模式启动（并在后续每次连接时自动启动）；取消 → 交回手动按钮
