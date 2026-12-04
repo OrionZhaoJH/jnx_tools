@@ -240,7 +240,7 @@
    * 单类 .mac-input 与 .timeout-input 同优先级，而后者定义在后会把 width 覆盖回 72px。
    * 宽度用 flex:1 自适应当前行的剩余空间（固定 260px 会把「写入/复制」挤到第二行）；
    * min-width 保证至少放得下 12 个等宽字符。等宽字体便于核对 hex，文字居中。 */
-  .timeout-input.mac-input{flex:1 1 150px;min-width:150px;width:auto;text-align:center;font-family:ui-monospace,Consolas,'Courier New',monospace;letter-spacing:.5px;}
+  .timeout-input.mac-input,.timeout-input.sn-input{flex:1 1 150px;min-width:150px;width:auto;text-align:center;font-family:ui-monospace,Consolas,'Courier New',monospace;letter-spacing:.5px;}
   /* ---- QR 扫码（与 JNA/JNB 同款）---- */
   .qr-overlay{position:fixed;inset:0;z-index:2000;background:rgba(15,23,42,.92);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:20px;}
   .qr-overlay video{max-width:92vw;max-height:60vh;border-radius:12px;background:#000;width:100%;height:auto;object-fit:contain;}
@@ -881,12 +881,14 @@
             <div class="cmd-result" id="resultMac" data-page-node-id="JcReadMacCard000A"><div class="cmd-result-empty" data-page-node-id="JcReadMacCard000B">等待操作...</div></div>
           </div>
 
-          <!-- 读取 SN -->
+          <!-- SN（读 / 写，共用输入框） -->
           <div class="cmd-card collapsed" data-page-node-id="JcReadSnCard0001">
-            <div class="cmd-card-title" data-page-node-id="JcReadSnCard0002"><span data-page-node-id="JcReadSnCard0003">读取 SN</span><span class="toggle-arrow" data-page-node-id="JcReadSnCard0004">▾</span></div>
-            <div class="cmd-card-desc" data-page-node-id="JcReadSnCard0005">通过 FFE2 发送主 0xA2 / 从 0x01，读取设备 SN (12字节)。发送后立即读取。</div>
+            <div class="cmd-card-title" data-page-node-id="JcReadSnCard0002"><span data-page-node-id="JcReadSnCard0003">SN</span><span class="toggle-arrow" data-page-node-id="JcReadSnCard0004">▾</span></div>
+            <div class="cmd-card-desc" data-page-node-id="JcReadSnCard0005">SN 为 <b>5 字节</b>。读：A2/01；写：A2/02 + 5 字节 SN。输入框填 10 个 hex 字符（如 <b>2608100001</b>，可带 : 分隔）。</div>
             <div class="cmd-card-actions" data-page-node-id="JcReadSnCard0006">
-              <button class="btn btn-primary btn-sm" id="btnReadSn" data-page-node-id="JcReadSnCard0007">读取 SN</button>
+              <input type="text" id="snInput" class="timeout-input sn-input" placeholder="2608100001" maxlength="32" spellcheck="false" autocomplete="off" data-page-node-id="JcSnInput0001" />
+              <button class="btn btn-primary btn-sm" id="btnReadSn" data-page-node-id="JcReadSnCard0007">读取</button>
+              <button class="btn btn-sm btn-danger" id="btnWriteSn" data-page-node-id="JcWriteSn0001">写入</button>
               <button class="btn btn-sm" id="btnCopySn" disabled data-page-node-id="JcReadSnCard0008">复制</button>
               <span id="snCopyResult" class="inline-copy-result" data-page-node-id="JcReadSnCard0009"></span>
             </div>
@@ -1271,9 +1273,11 @@ const Utils = {
   const resultMac=document.getElementById('resultMac');         // 「MAC」命令卡片的结果区
   let lastMacStr='';                                            // 最近一次读到的 MAC（供复制使用）
   const btnReadSn=document.getElementById('btnReadSn');
+  const btnWriteSn=document.getElementById('btnWriteSn');       // 写入 SN
+  const snInput=document.getElementById('snInput');             // SN 读/写共用输入框
   const btnCopySn=document.getElementById('btnCopySn');
   const snCopyResult=document.getElementById('snCopyResult');   // 复制结果提示（按钮右侧）
-  const resultSn=document.getElementById('resultSn');           // 「读取 SN」命令卡片的结果区
+  const resultSn=document.getElementById('resultSn');           // 「SN」命令卡片的结果区
   let lastSnStr='';                                             // 最近一次读到的 SN（供复制使用）
   // 「查询校准值」卡片（主 0xA3 / 从 0x01）
   const btnQueryCalBoot=document.getElementById('btnQueryCalBoot');
@@ -1364,7 +1368,7 @@ const btnSerialClearData=document.getElementById('btnSerialClearData');
   const fte1Empty=document.getElementById('fte1Empty');
 
   // FFE2 相关的所有可操作控件（FFE2 未发现前全部禁用）
-  const ffe2Controls=[queryTimeout,btnQueryData,btnIntegralSphereTest,btnReboot,btnShutdown,btnLumMeterEnter,btnLumMeterExit,btnApplyTime,...timeSegBtns,...ledButtons,btnLedAllOff,btnReadMac,btnWriteMac,macInput,btnReadSn,btnReadResult,btnQueryCalBoot,btnQueryCalMac];
+  const ffe2Controls=[queryTimeout,btnQueryData,btnIntegralSphereTest,btnReboot,btnShutdown,btnLumMeterEnter,btnLumMeterExit,btnApplyTime,...timeSegBtns,...ledButtons,btnLedAllOff,btnReadMac,btnWriteMac,macInput,btnReadSn,btnWriteSn,snInput,btnReadResult,btnQueryCalBoot,btnQueryCalMac];
   // 质控条测试控件并入 FFE2 控件表：FFE2 未就绪或命令忙时统一禁用
   ffe2Controls.push(qcUi.left.count,qcUi.left.start,qcUi.right.count,qcUi.right.start);
 
@@ -1847,9 +1851,10 @@ const btnSerialClearData=document.getElementById('btnSerialClearData');
     // 清空共用输入框：避免把上一台设备的 MAC 误写入新连接的设备
     if(macInput) macInput.value='';
     if(typeof setCmdResult==='function') setCmdResult(resultMac,'等待操作...','');
-    // 「读取 SN」卡片
+    // 「SN」卡片
     lastSnStr='';
     btnCopySn.disabled=true;
+    if(snInput) snInput.value='';   // 与 MAC 同款：清空输入框，避免把上一台设备的 SN 误写入新设备
     if(typeof setCmdResult==='function') setCmdResult(resultSn,'等待操作...','');
     // 「查询校准值」卡片
     lastCalStr='';
@@ -3638,9 +3643,10 @@ const btnSerialClearData=document.getElementById('btnSerialClearData');
   function copyMacAddr(){ copyTextWithHint(lastMacStr, macCopyResult); }
   function copySnAddr(){ copyTextWithHint(lastSnStr, snCopyResult); }
 
-  // ---- 扫码（QR 二维码）：识别 JNC 标签并填入 MAC 输入框 ----
+  // ---- 扫码（QR 二维码）：识别 JNC 标签并填入 MAC / SN 输入框 ----
   // 二维码内容形如 JNC4BAE12A71454,JNC2510700000：
-  //   第一段 JNC 之后的 12 个字符即 MAC（4BAE12A71454）；第二段是 SN/批次等其它信息，忽略。
+  //   第一段 JNC 之后 12 位 hex = MAC（4BAE12A71454）；第二段 JNC 之后 10 位 hex = SN 的 5 字节（2510700000 → 25 10 70 00 00）。
+  //   两者各自填入对应输入框，均不自动写入。
   // 解码双通道：优先 BarcodeDetector（Chrome/Edge/安卓），不可用或未命中时用页面引入的 jsQR 兜底。
   const btnQrScan=document.getElementById('btnQrScan');
   const qrOverlay=document.getElementById('qrOverlay');
@@ -3660,39 +3666,61 @@ const btnSerialClearData=document.getElementById('btnSerialClearData');
   }
   let qrActive=false, qrStream=null, qrCanvas=null, qrCtx=null, qrCanvas2=null, qrCtx2=null, qrCanvas3=null, qrCtx3=null, qrOpenAt=0, qrFramesSeen=0, qrBdRuns=0, qrJsRuns=0, qrJsErrors=0;
 
-  // 从二维码文本中提取 MAC：第一个 JNC 之后紧跟的 12 位 hex（后面不能再接 hex，避免误配更长串）
+  // 二维码形如 JNC4BAE12A71454,JNC2510700000：
+  //   第一段 JNC 后 12 位 hex = MAC；第二段 JNC 后 10 位 hex = SN 的 5 字节（25 10 70 00 00）。
+  // 从二维码文本中提取 MAC（第一个 JNC 之后的 12 位 hex，后面不能再接 hex）
   function parseJncQr(text){
     const m=/JNC([0-9A-Fa-f]{12})(?![0-9A-Fa-f])/i.exec(String(text||''));
     return m ? m[1].toUpperCase() : null;
   }
+  // 从二维码文本中提取 SN：第二段 JNC 之后的 10 位 hex；兜底找任意 JNC 段后的 10 位 hex
+  function parseJncQrSn(text){
+    const segs=[...String(text||'').matchAll(/JNC([0-9A-Za-z]+)/gi)].map(m=>m[1]);
+    const ok=s=>/^[0-9A-F]{10}$/i.test(s);
+    if(segs.length>=2 && ok(segs[1])) return segs[1].toUpperCase();
+    for(const s of segs){ if(ok(s)) return s.toUpperCase(); }
+    return null;
+  }
 
-  // 展开 MAC 卡片（连同外层可折叠卡片）并滚动到输入框
-  function revealMacInput(){
-    const card=resultMac ? resultMac.closest('.cmd-card') : null;
+  // 展开指定卡片（连同外层可折叠卡片）并滚动到输入框
+  function revealCardInput(resultEl, inputEl){
+    const card=resultEl ? resultEl.closest('.cmd-card') : null;
     if(card) card.classList.remove('collapsed');
     let p=card ? card.parentElement : null;
     while(p){
       if(p.classList && p.classList.contains('card') && p.classList.contains('collapsible')) p.classList.remove('collapsed');
       p=p.parentElement;
     }
-    if(macInput){
-      try{ macInput.scrollIntoView({block:'center',behavior:'smooth'}); }catch(e){ macInput.scrollIntoView(); }
+    if(inputEl){
+      try{ inputEl.scrollIntoView({block:'center',behavior:'smooth'}); }catch(e){ inputEl.scrollIntoView(); }
     }
   }
+  function revealMacInput(){ revealCardInput(resultMac, macInput); }
+  function revealSnInput(){ revealCardInput(resultSn, snInput); }
 
   function finalizeQr(text){
     closeQrScanner();
     logCmd('扫码', '📷 '+text);
     const mac=parseJncQr(text);
+    const sn=parseJncQrSn(text);
+    let hit=false;
     if(mac){
-      if(macInput) macInput.value=mac;   // 识别成功：直接填入共用输入框
+      if(macInput) macInput.value=mac;
       revealMacInput();
       setCmdResult(resultMac, '已识别 MAC：'+mac+'（确认无误后点「写入」）', 'ok');
-    }else{
+      hit=true;
+    }
+    if(sn){
+      if(snInput) snInput.value=sn;
+      revealSnInput();
+      setCmdResult(resultSn, '已识别 SN：'+sn+'（确认无误后点「写入」）', 'ok');
+      hit=true;
+    }
+    if(!hit){
       // 不是 JNC 格式：弹窗展示原始内容，便于人工判断
       qrResultText.textContent=text;
       qrResult.style.display='block';
-      setCmdResult(resultMac, '扫到的内容不是「JNC + 12 位 MAC」格式（原始内容见弹窗）', 'err');
+      setCmdResult(resultMac, '扫到的内容未包含「JNC + MAC/SN」（原始内容见弹窗）', 'err');
     }
   }
 
@@ -3865,12 +3893,10 @@ const btnSerialClearData=document.getElementById('btnSerialClearData');
   }
 
   // ---- FFE2 命令：读取 SN ----
-  // 协议（JNC 命令交互表格）：
-  //   发送：5B 0D 0A 08 A2 01 00 5D（主 0xA2 / 从 0x01，data 字节固定 00 占位）
-  //   应答：5B 0D 0A [LL] A2 11 [SN_ADDR×N] 5D（SN 高位在前）
-  // 长度同样以帧内 LL 为准（不按收到长度推断、不硬编码表格数字）；
-  // 数据域 = LL - 7 字节，尾部 0x00 填充自动裁掉。
-  // 展示：整段可打印 ASCII → 原样字符串；否则 → 大写 hex（空格分隔）。
+  // 协议：发送 5B 0D 0A 08 A2 01 00 5D（主 0xA2 / 从 0x01，00 占位）
+  //   应答：5B 0D 0A 0C A2 11 [SN 5 字节] 5D（LL=0x0C=12，SN 高位在前）
+  // SN 是 5 字节二进制（如 26 08 10 00 01），不是 ASCII；固定取前 5 字节，不能裁 0x00。
+  // 长度以帧内 LL 为准（findFfe2Reply），不硬编码表格数字。
   async function readDeviceSn(){
     if(!ffe2Char || !device || !device.gatt.connected){
       logCmd('失败', '读取 SN：FFE2 未就绪');
@@ -3891,28 +3917,113 @@ const btnSerialClearData=document.getElementById('btnSerialClearData');
       const tReadDone=performance.now();
       const bytes=new Uint8Array(dv.buffer.slice(dv.byteOffset, dv.byteOffset+dv.byteLength));
       logCmd('读取', `(${bytes.length}B · 用时 ${Math.round(tReadDone-tWriteDone)}ms) ${frameToHex(bytes)}`);
-      // 解析：按协议用帧内长度字段定位帧（主 0xA2 / 从 0x11），数据域去掉尾部 0x00
+      // 解析：按帧内 LL 定位（主 0xA2 / 从 0x11），SN 固定 5 字节，不裁尾部 0x00
       const reply=findFfe2Reply(bytes, 0xA2, 0x11);
-      if(!reply || reply.data.length===0){
+      if(!reply || reply.data.length<5){
         logCmd('异常', '应答格式不符：'+frameToHex(bytes));
-        setCmdResult(resultSn, `应答格式不符（${bytes.length}B，未匹配 A2 11 帧）`, 'err');
+        setCmdResult(resultSn, `应答格式不符（${bytes.length}B，未匹配 A2 11 + 5 字节 SN）`, 'err');
         return;
       }
-      let end=reply.data.length;
-      while(end>0 && reply.data[end-1]===0x00) end--;
-      const sn=reply.data.slice(0, end);
-      const isAscii=sn.length>0 && Array.from(sn).every(b=>b>=0x20 && b<=0x7e);
-      lastSnStr=isAscii ? String.fromCharCode(...sn)
-                        : Array.from(sn,b=>b.toString(16).padStart(2,'0').toUpperCase()).join(' ');
+      const sn=Array.from(reply.data.slice(0,5));
+      const snHex=sn.map(b=>b.toString(16).padStart(2,'0').toUpperCase()).join('');
+      const snSpaced=snHex.match(/.{2}/g).join(' ');
+      lastSnStr=snHex;
+      // 回填共用输入框（紧凑 10 位 hex，与扫码口径一致）
+      if(snInput) snInput.value=snHex;
       btnCopySn.disabled=false;
-      logCmd('成功', `SN：${lastSnStr}（有效 ${sn.length}B / 帧长 ${reply.frameLen}B / 数据域 ${reply.data.length}B${isAscii?'，ASCII':''}）`);
-      setCmdResult(resultSn, 'SN：'+lastSnStr, 'ok');
+      logCmd('成功', `SN：${snSpaced}（5 字节 / 帧长 ${reply.frameLen}B / 数据域 ${reply.data.length}B）`);
+      setCmdResult(resultSn, 'SN：'+snSpaced, 'ok');
     }catch(err){
       logCmd('失败', '读取 SN 失败：'+err.message);
       setCmdResult(resultSn, '读取失败：'+err.message, 'err');
     }finally{
       btnReadSn.textContent='读取 SN';
       refreshFeatureState(); // 统一恢复禁用状态（含 btnReadSn），避免按钮卡死
+    }
+  }
+
+  // ---- FFE2 命令：写入 SN ----
+  // 协议（SN = 5 字节 hex，主 0xA2 / 从 0x02）：
+  //   发送：5B 0D 0A 0C A2 02 [SN 5 字节] 5D（LL=0x0C=12，dataLen=5）
+  //   例：SN = 26 08 10 00 01 → 5B 0D 0A 0C A2 02 26 08 10 00 01 5D
+  //   应答：5B 0D 0A 08 A2 12 [01=成功 / 02=失败] 5D
+  // 输入：10 个 hex 字符（可带 : - 空格分隔），两位一组按高字节在前解析成 5 字节。
+  // 扫码标签第二段 JNC 后的 10 位（如 JNC2510700000）正是这种紧凑 hex 格式。
+  function parseSnInput(raw){
+    const s=(raw||'').trim();
+    if(!s) return {err:'请输入 SN'};
+    const hex=s.replace(/[\s://-]/g,'');
+    if(/[^0-9a-fA-F]/.test(hex)) return {err:'SN 只能包含 0-9 / A-F 及分隔符 : - 空格'};
+    if(hex.length!==10) return {err:`SN 需要 10 个 hex 字符（5 字节，当前 ${hex.length} 个）`};
+    const bytes=[];
+    for(let i=0;i<5;i++) bytes.push(parseInt(hex.substr(i*2,2),16));
+    const sn=bytes.map(b=>b.toString(16).padStart(2,'0').toUpperCase()).join('');
+    return {sn, bytes};
+  }
+
+  async function writeDeviceSn(){
+    if(!ffe2Char || !device || !device.gatt.connected){
+      logCmd('失败', '写入 SN：FFE2 未就绪');
+      setCmdResult(resultSn, 'FFE2 未就绪，请先连接设备', 'err');
+      return;
+    }
+    // 1) 写入前校验
+    const p=parseSnInput(snInput ? snInput.value : '');
+    if(p.err){
+      logCmd('失败', '写入 SN 校验不通过：'+p.err);
+      setCmdResult(resultSn, 'SN 格式错误：'+p.err, 'err');
+      if(snInput) snInput.focus();
+      return;
+    }
+    const frame=buildFrame(0xA2, 0x02, p.bytes);
+    // 2) 弹窗确认（写 SN 属不可逆操作，必须人工确认）
+    const ok=window.confirm(
+      '确认写入设备 SN？\n\n'+
+      '  SN：'+p.sn+'\n'+
+      '  帧：'+frameToHex(frame)+'\n\n'+
+      '写入后设备 SN 将被永久修改。'
+    );
+    if(!ok){ setCmdResult(resultSn, '已取消写入（'+p.sn+'）', 'info'); return; }
+
+    btnWriteSn.disabled=true;
+    btnWriteSn.textContent='写入中...';
+    logCmd('发送', '写入 SN：'+frameToHex(frame));
+    setCmdResult(resultSn, '写入命令已发送，等待应答...', 'info');
+    const tWriteDone=performance.now();
+    try{
+      await ffe2Char.writeValue(frame.buffer);
+      const dv=await readFfe2WithTimeout(DEVICE_CMD_READ_TIMEOUT_MS);
+      if(!dv){ setCmdResult(resultSn, `写入失败（${DEVICE_CMD_READ_TIMEOUT_MS/1000}s 内无应答）`, 'err'); return; }
+      const tReadDone=performance.now();
+      const bytes=new Uint8Array(dv.buffer.slice(dv.byteOffset, dv.byteOffset+dv.byteLength));
+      logCmd('读取', `(${bytes.length}B · 用时 ${Math.round(tReadDone-tWriteDone)}ms) ${frameToHex(bytes)}`);
+      // 应答：帧内按 LL 定位，主 0xA2 / 从 0x12，数据域首字节 01=成功 02=失败
+      const reply=findFfe2Reply(bytes, 0xA2, 0x12);
+      if(!reply || reply.data.length<1){
+        logCmd('异常', '写入 SN 应答格式不符：'+frameToHex(bytes));
+        setCmdResult(resultSn, `应答格式不符（${bytes.length}B，未匹配 A2 12 帧），无法确认是否写入成功`, 'err');
+        return;
+      }
+      const code=reply.data[0];
+      if(code===0x01){
+        logCmd('成功', '写入 SN 成功：'+p.sn);
+        setCmdResult(resultSn, '写入成功 ✓　SN：'+p.sn, 'ok');
+        lastSnStr=p.sn;
+        if(snInput) snInput.value=p.sn;
+        btnCopySn.disabled=false;
+      }else if(code===0x02){
+        logCmd('失败', '写入 SN 失败（设备返回 02）');
+        setCmdResult(resultSn, '写入失败（设备返回 02）', 'err');
+      }else{
+        logCmd('异常', `写入 SN 应答值异常：0x${code.toString(16)}`);
+        setCmdResult(resultSn, `应答值异常（0x${code.toString(16)}，期望 01/02）`, 'err');
+      }
+    }catch(err){
+      logCmd('失败', '写入 SN 失败：'+err.message);
+      setCmdResult(resultSn, '写入失败：'+err.message, 'err');
+    }finally{
+      btnWriteSn.textContent='写入';
+      refreshFeatureState(); // 统一恢复禁用状态（含 btnWriteSn）
     }
   }
 
@@ -4523,11 +4634,23 @@ const btnSerialClearData=document.getElementById('btnSerialClearData');
     });
   }
   btnCopyMac.addEventListener('click', copyMacAddr);
-  // 读取 SN：hover 显示发送的 hex 与应答帧格式
+  // SN 读/写：hover 显示发送的 hex 与应答帧格式
   btnReadSn.title = '发送: ' + frameToHex(buildFrame(0xA2, 0x01, [0x00])) +
                     '\n写后立即回读，' + (DEVICE_CMD_READ_TIMEOUT_MS/1000) + 's 超时；' +
-                    '应答: 5B 0D 0A [LL] A2 11 [SN] ... 5D（LL 由设备给出；尾部 0x00 裁掉）';
+                    '应答: 5B 0D 0A 0C A2 11 [SN 5 字节] 5D';
   btnReadSn.addEventListener('click', readDeviceSn);
+  btnWriteSn.title = '写入框内 SN（10 个 hex 字符 = 5 字节）\n' +
+                     '发送: 5B 0D 0A 0C A2 02 [SN×5] 5D\n' +
+                     '例: 2608100001 → 5B 0D 0A 0C A2 02 26 08 10 00 01 5D\n' +
+                     '应答: 5B 0D 0A 08 A2 12 [01=成功 / 02=失败] 5D\n' +
+                     '写入前会校验格式并弹窗二次确认';
+  btnWriteSn.addEventListener('click', writeDeviceSn);
+  if(snInput){
+    snInput.placeholder='2608100001';
+    snInput.addEventListener('keydown', (e)=>{
+      if(e.key==='Enter'){ e.preventDefault(); writeDeviceSn(); }
+    });
+  }
   btnCopySn.addEventListener('click', copySnAddr);
 
   // 查询校准值：hover 显示发送 hex 与应答帧格式（两个按钮只差数据字节 01/02）
