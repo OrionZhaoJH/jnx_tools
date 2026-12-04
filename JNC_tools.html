@@ -3483,10 +3483,10 @@ const btnSerialClearData=document.getElementById('btnSerialClearData');
   // ---- FFE2 命令：读取 MAC 地址 ----
   // 协议（JNC 命令交互表格）：
   //   发送：5B 0D 0A 08 A1 01 00 5D（主 0xA1 / 从 0x01，data 字节固定 00 占位）
-  //   应答：5B 0D 0A [LL] A1 11 [MAC_ADDR×6] ... 5D（MAC 高位在前）
-  // 【2026-09-17 实测修正】长度以帧内 LL 为准，不按收到长度推断、不硬编码表格数字：
-  //   设备实际回 5B 0D 0A 0F A1 11 66 35 79 F5 17 C8 00 00 5D（LL=0x0F=15，MAC 后还有 2B 保留），
-  //   表格写 0D=13 → 曾误判"应答格式不符"。现统一用 findFfe2Reply() 按帧内 LL 定位帧尾。
+  //   应答：5B 0D 0A 0D A1 11 [MAC×6] 5D（LL=0x0D=13，MAC 高位在前）
+  // 长度以帧内 LL 为准，不按收到长度推断、不硬编码表格数字：findFfe2Reply() 按 LL 定位帧尾，
+  // 取数据域前 6 字节为 MAC。固件 CHAR2_CMD_A1_GAS_MAC / SEC_CMD_GET 明确 response[3]=0x0D。
+  // （旧固件曾回 0x0F=15B、MAC 后带 2B 保留；按 LL 定位时两种都能正确解析。）
   const MAC_DATA_LEN=6;   // MAC 数据域固定 6 字节，紧跟 主/从 指令之后
   async function readDeviceMac(){
     if(!ffe2Char || !device || !device.gatt.connected){
@@ -4618,7 +4618,7 @@ const btnSerialClearData=document.getElementById('btnSerialClearData');
   // 读取 MAC：hover 显示发送的 hex 与应答帧格式，方便核对协议
   btnReadMac.title = '发送: ' + frameToHex(buildFrame(0xA1, 0x01, [0x00])) +
                      '\n写后立即回读，' + (DEVICE_CMD_READ_TIMEOUT_MS/1000) + 's 超时；' +
-                     '应答: 5B 0D 0A [LL] A1 11 [MAC×6] ... 5D（LL 由设备给出，实测 0x0F=15B；MAC 高位在前）';
+                     '应答: 5B 0D 0A 0D A1 11 [MAC×6] 5D（LL=0x0D=13，MAC 高位在前）';
   btnReadMac.addEventListener('click', readDeviceMac);
   btnWriteMac.title = '写入框内 MAC（12 个 hex 字符，支持 : / - / 空格分隔）\n' +
                       '发送: 5B 0D 0A 0D A1 02 [MAC×6] 5D\n' +
