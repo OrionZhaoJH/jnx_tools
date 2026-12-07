@@ -1440,6 +1440,52 @@ const btnSerialClearData=document.getElementById('btnSerialClearData');
   // 0x00未启动 0x01正在检测 0x02检测完成 0x03待机超时 0x04设备故障
   const SLOT_STATUS_NAMES=['未启动','正在检测','检测完成','待机超时','设备故障'];
 
+  // 所有 BLE GATT 操作统一串行：Web Bluetooth 同一连接上并发 read/write/订阅
+  // 会偶发 NetworkError: GATT operation failed for unknown reason。
+  // Promise.race 超时不会取消底层 readValue，因此仅靠各功能自己的 busy 标志不够。
+  let bleGattTail=Promise.resolve();
+  let bleGattPending=0;
+  function isTransientGattError(err){
+    return !!(err && (err.name==='NetworkError' || /GATT operation (failed|already in progress)/i.test(err.message||'')));
+  }
+  function runBleGatt(label, operation, logger){
+    bleGattPending++;
+    const task=bleGattTail.then(async ()=>{
+      for(let attempt=0;attempt<2;attempt++){
+        if(!device || !device.gatt || !device.gatt.connected){
+          throw new Error('设备已断开，GATT 操作取消');
+        }
+        try{
+          return await operation();
+        }catch(err){
+          if(attempt===0 && isTransientGattError(err) && device && device.gatt.connected){
+            const text=`${label}：GATT 瞬时失败，120ms 后重试（1/1）`;
+            console.warn('[BLE] '+text, err);
+            if(logger) logger('重试', text);
+            await sleep(120);
+            continue;
+          }
+          throw err;
+        }
+      }
+    });
+    // 单项失败不能阻断后续排队操作。
+    bleGattTail=task.catch(()=>{});
+    return task.finally(()=>{ bleGattPending--; });
+  }
+  function writeBleGatt(target, data, label, logger){
+    return runBleGatt(label, ()=>{
+      if(target!==ffe1Char && target!==ffe2Char && target!==ffe4Char) throw new Error('GATT 特征已失效');
+      return target.writeValue(data);
+    }, logger);
+  }
+  function readBleGatt(target, label, logger){
+    return runBleGatt(label, ()=>{
+      if(target!==ffe1Char && target!==ffe2Char && target!==ffe4Char) throw new Error('GATT 特征已失效');
+      return target.readValue();
+    }, logger);
+  }
+
   // Query state
   let querying=false;
   let queryReadTimer=null;
@@ -1651,11 +1697,12 @@ const btnSerialClearData=document.getElementById('btnSerialClearData');
     for(let attempt=0; attempt<DISCOVER_ATTEMPTS; attempt++){
       try{
         if(!device || !device.gatt.connected) break;
-        const services=await srv.getPrimaryServices();
-        // 并发取各服务的特征，缩短总耗时
-        const charArrays=await Promise.all(services.map(s=>
-          s.getCharacteristics().catch(()=>[])
-        ));
+        const services=await runBleGatt('服务发现', ()=>srv.getPrimaryServices());
+        // 特征枚举也走同一队列，避免与残留 GATT 操作重叠。
+        const charArrays=[];
+        for(const svc of services){
+          charArrays.push(await runBleGatt('特征发现', ()=>svc.getCharacteristics().catch(()=>[])));
+        }
         const all=[];
         charArrays.forEach(arr=>arr.forEach(c=>all.push(c)));
         const pick=u=>all.find(c=>c.uuid.toLowerCase()===u);
@@ -1694,7 +1741,7 @@ const btnSerialClearData=document.getElementById('btnSerialClearData');
     // 订阅通知作为响应接收通道（设备经 notify 回传测试/查询数据），与 JNA 一致
     if(ffe2Char.properties.notify||ffe2Char.properties.indicate){
       try{
-        await ffe2Char.startNotifications();
+        await runBleGatt('FFE2 订阅', ()=>ffe2Char.startNotifications());
         ffe2Char.addEventListener('characteristicvaluechanged',onFFE2Changed);
       }catch(err){
         console.warn('FFE2 notify 订阅失败:',err);
@@ -1992,9 +2039,9 @@ const btnSerialClearData=document.getElementById('btnSerialClearData');
     for(let attempt=0; attempt<DISCOVER_ATTEMPTS; attempt++){
       try{
         if(!device || !device.gatt.connected) return null;
-        const services=await srv.getPrimaryServices();
+        const services=await runBleGatt('服务发现', ()=>srv.getPrimaryServices());
         for(const svc of services){
-          const chars=await svc.getCharacteristics().catch(()=>[]);
+          const chars=await runBleGatt('特征发现', ()=>svc.getCharacteristics().catch(()=>[]));
           const ch=chars.find(c=>c.uuid.toLowerCase()===uuid);
           if(ch) return ch;
         }
@@ -2074,7 +2121,7 @@ const btnSerialClearData=document.getElementById('btnSerialClearData');
 
       let tWriteDone = 0;
       try{
-        await ffe4Char.writeValue(frame.buffer);
+        await writeBleGatt(ffe4Char, frame.buffer, 'FFE4 发送', logFfe4);
         tWriteDone = performance.now(); // 计时起点：写命令真正完成（收到设备 ACK）的时刻
         logFfe4('Tx', frameToHex(frame));
       }catch(err){
@@ -2213,7 +2260,8 @@ const btnSerialClearData=document.getElementById('btnSerialClearData');
         resolve({timeout:true, hit:false});
       }, FFE4_QUERY_TIMEOUT_MS);
 
-      ffe4Char.readValue().then(dv => {
+      const target=ffe4Char;
+      readBleGatt(target, 'FFE4 读取', logFfe4).then(dv => {
         if(settled) return;
         settled = true;
         clearTimeout(timer);
@@ -2273,7 +2321,7 @@ const btnSerialClearData=document.getElementById('btnSerialClearData');
     // 优先 notify（事件驱动），不支持则回退到 1000ms 轮询
     if(target.properties.notify || target.properties.indicate){
       try{
-        await target.startNotifications();
+        await runBleGatt('FFE1 订阅', ()=>target.startNotifications());
         target.addEventListener('characteristicvaluechanged', onFFE1Changed);
         ffe1FeedActive=true;
         updateFfe1TrackBtn();
@@ -2285,11 +2333,12 @@ const btnSerialClearData=document.getElementById('btnSerialClearData');
     }
     if(target.properties.read){
       const doPoll=async ()=>{
-        if(ffe1Busy) return;
+        // 手动命令/FFE4 查询占用 GATT 时跳过本轮，避免轮询排队积压。
+        if(ffe1Busy || bleGattPending>0) return;
         if(!device || !device.gatt || !device.gatt.connected){ stopFfe1Feed(); return; }
         ffe1Busy=true;
         try{
-          const dv=await target.readValue();
+          const dv=await readBleGatt(target, 'FFE1 轮询');
           parseFfe1Packet(dv);
         }catch(err){
           if(!device || !device.gatt || !device.gatt.connected){ stopFfe1Feed(); return; }
@@ -3070,7 +3119,7 @@ const btnSerialClearData=document.getElementById('btnSerialClearData');
     const frame=buildFrame(SINGLE_TEST_MAIN, 0x01, [mode]);
     logCmd('发送', `${label}：${frameToHex(frame)}`);
     try{
-      await ffe2Char.writeValue(frame.buffer);
+      await writeBleGatt(ffe2Char, frame.buffer, 'FFE2 发送');
     }catch(err){
       logCmd('失败', `${label} 发送失败：${err.message}`);
       setCmdResult(resultParse, `发送失败：${err.message}`, 'err');
@@ -3085,7 +3134,7 @@ const btnSerialClearData=document.getElementById('btnSerialClearData');
     }
     try{
       if(ffe2Char.properties.read){
-        const dv=await ffe2Char.readValue();
+        const dv=await readBleGatt(ffe2Char, 'FFE2 读取');
         const ok=parseJncResponse(dv);
         logCmd(ok?'数据':'接收', `${label}：${formatDataView(dv)}`);
         if(!ok){
@@ -3142,7 +3191,8 @@ const btnSerialClearData=document.getElementById('btnSerialClearData');
         logCmd('读取超时', `> ${ms}ms 未收到应答`);
         resolve(null);
       }, ms);
-      ffe2Char.readValue().then(dv=>{
+      const target=ffe2Char;
+      readBleGatt(target, 'FFE2 读取').then(dv=>{
         if(settled) return;
         settled=true;
         clearTimeout(timer);
@@ -3182,7 +3232,7 @@ const btnSerialClearData=document.getElementById('btnSerialClearData');
     logFfe4('发送', '清除数据：'+frameToHex(frame));
     ffe4ChannelResult.textContent='清除数据已发送，等待 500ms 后回读...';
     try{
-      await ffe4Char.writeValue(frame.buffer);
+      await writeBleGatt(ffe4Char, frame.buffer, 'FFE4 发送', logFfe4);
     }catch(err){
       logFfe4('失败', '清除数据 发送失败：'+err.message);
       ffe4ChannelResult.textContent='发送失败：'+err.message;
@@ -3203,7 +3253,7 @@ const btnSerialClearData=document.getElementById('btnSerialClearData');
         ffe4ChannelResult.textContent='FFE4 不支持 read，无法回读响应';
         return;
       }
-      const dv=await ffe4Char.readValue();
+      const dv=await readBleGatt(ffe4Char, 'FFE4 读取', logFfe4);
       const bytes=new Uint8Array(dv.buffer.slice(dv.byteOffset, dv.byteOffset+dv.byteLength));
       let result=null;
       for(let i=0; i<=bytes.length-8; i++){
@@ -3246,7 +3296,7 @@ const btnSerialClearData=document.getElementById('btnSerialClearData');
     setCmdResult(resultEl, `${label} 命令已发送，等待应答...`, 'info');
     const tWriteDone=performance.now();
     try{
-      await ffe2Char.writeValue(frame.buffer);
+      await writeBleGatt(ffe2Char, frame.buffer, 'FFE2 发送');
     }catch(err){
       logCmd('发送失败', err.message);
       setCmdResult(resultEl, `发送失败：${err.message}`, 'err');
@@ -3318,7 +3368,7 @@ const btnSerialClearData=document.getElementById('btnSerialClearData');
     logCmd('发送', `${label}：${frameToHex(frame)}`);
     setCmdResult(resultLumMeter, `${label} 命令已发送，等待应答...`, 'info');
     try{
-      await ffe2Char.writeValue(frame.buffer);
+      await writeBleGatt(ffe2Char, frame.buffer, 'FFE2 发送');
     }catch(err){
       logCmd('发送失败', err.message);
       setCmdResult(resultLumMeter, `发送失败：${err.message}`, 'err');
@@ -3388,7 +3438,7 @@ const btnSerialClearData=document.getElementById('btnSerialClearData');
     logCmd('发送', `设置检测时间 ${opt.min}min：${frameToHex(frame)}`);
     setCmdResult(resultSetTime, `正在下发 ${opt.min} 分钟...`, 'info');
     try{
-      await ffe2Char.writeValue(frame.buffer);
+      await writeBleGatt(ffe2Char, frame.buffer, 'FFE2 发送');
       const dv=await readFfe2WithTimeout(DEVICE_CMD_READ_TIMEOUT_MS);
       if(!dv){ setCmdResult(resultSetTime, `设置失败（${DEVICE_CMD_READ_TIMEOUT_MS/1000}s 内无应答）`, 'err'); return; }
       const bytes=new Uint8Array(dv.buffer.slice(dv.byteOffset, dv.byteOffset+dv.byteLength));
@@ -3445,7 +3495,7 @@ const btnSerialClearData=document.getElementById('btnSerialClearData');
     logCmd('发送', `${label}：${frameToHex(frame)}`);
     setCmdResult(resultLedCtrl, `${label} 命令已发送，等待应答...`, 'info');
     try{
-      await ffe2Char.writeValue(frame.buffer);
+      await writeBleGatt(ffe2Char, frame.buffer, 'FFE2 发送');
     }catch(err){
       logCmd('发送失败', err.message);
       setCmdResult(resultLedCtrl, `发送失败：${err.message}`, 'err');
@@ -3501,7 +3551,7 @@ const btnSerialClearData=document.getElementById('btnSerialClearData');
     setCmdResult(resultMac, 'MAC 读取命令已发送，等待应答...', 'info');
     const tWriteDone=performance.now();
     try{
-      await ffe2Char.writeValue(frame.buffer);
+      await writeBleGatt(ffe2Char, frame.buffer, 'FFE2 发送');
       // 写后立即 readValue（与设备控制同款；设备在 write 时即更新 FFE2 特征值）
       const dv=await readFfe2WithTimeout(DEVICE_CMD_READ_TIMEOUT_MS);
       if(!dv){ setCmdResult(resultMac, `读取失败（${DEVICE_CMD_READ_TIMEOUT_MS/1000}s 内无应答）`, 'err'); return; }
@@ -3578,7 +3628,7 @@ const btnSerialClearData=document.getElementById('btnSerialClearData');
     setCmdResult(resultMac, '写入命令已发送，等待应答...', 'info');
     const tWriteDone=performance.now();
     try{
-      await ffe2Char.writeValue(frame.buffer);
+      await writeBleGatt(ffe2Char, frame.buffer, 'FFE2 发送');
       const dv=await readFfe2WithTimeout(DEVICE_CMD_READ_TIMEOUT_MS);
       if(!dv){ setCmdResult(resultMac, `写入失败（${DEVICE_CMD_READ_TIMEOUT_MS/1000}s 内无应答）`, 'err'); return; }
       const tReadDone=performance.now();
@@ -3910,7 +3960,7 @@ const btnSerialClearData=document.getElementById('btnSerialClearData');
     setCmdResult(resultSn, 'SN 读取命令已发送，等待应答...', 'info');
     const tWriteDone=performance.now();
     try{
-      await ffe2Char.writeValue(frame.buffer);
+      await writeBleGatt(ffe2Char, frame.buffer, 'FFE2 发送');
       // 写后立即 readValue（与设备控制 / 读取 MAC 同款）
       const dv=await readFfe2WithTimeout(DEVICE_CMD_READ_TIMEOUT_MS);
       if(!dv){ setCmdResult(resultSn, `读取失败（${DEVICE_CMD_READ_TIMEOUT_MS/1000}s 内无应答）`, 'err'); return; }
@@ -3991,7 +4041,7 @@ const btnSerialClearData=document.getElementById('btnSerialClearData');
     setCmdResult(resultSn, '写入命令已发送，等待应答...', 'info');
     const tWriteDone=performance.now();
     try{
-      await ffe2Char.writeValue(frame.buffer);
+      await writeBleGatt(ffe2Char, frame.buffer, 'FFE2 发送');
       const dv=await readFfe2WithTimeout(DEVICE_CMD_READ_TIMEOUT_MS);
       if(!dv){ setCmdResult(resultSn, `写入失败（${DEVICE_CMD_READ_TIMEOUT_MS/1000}s 内无应答）`, 'err'); return; }
       const tReadDone=performance.now();
@@ -4049,7 +4099,7 @@ const btnSerialClearData=document.getElementById('btnSerialClearData');
     setCmdResult(resultCal, `校准值（${label}）查询命令已发送，等待应答...`, 'info');
     const tWriteDone=performance.now();
     try{
-      await ffe2Char.writeValue(frame.buffer);
+      await writeBleGatt(ffe2Char, frame.buffer, 'FFE2 发送');
       const dv=await readFfe2WithTimeout(DEVICE_CMD_READ_TIMEOUT_MS);
       if(!dv){ setCmdResult(resultCal, `查询失败（${DEVICE_CMD_READ_TIMEOUT_MS/1000}s 内无应答）`, 'err'); return; }
       const tReadDone=performance.now();
@@ -4108,7 +4158,7 @@ const btnSerialClearData=document.getElementById('btnSerialClearData');
     setCmdResult(resultRead, '结果读取命令已发送，等待应答...', 'info');
     const tWriteDone=performance.now();
     try{
-      await ffe2Char.writeValue(frame.buffer);
+      await writeBleGatt(ffe2Char, frame.buffer, 'FFE2 发送');
       // 写后立即 readValue（与设备控制 / 读取 MAC / 读取 SN 同款）
       const dv=await readFfe2WithTimeout(DEVICE_CMD_READ_TIMEOUT_MS);
       if(!dv){ setCmdResult(resultRead, `读取失败（${DEVICE_CMD_READ_TIMEOUT_MS/1000}s 内无应答）`, 'err'); return; }
@@ -4355,7 +4405,7 @@ const btnSerialClearData=document.getElementById('btnSerialClearData');
     }
     for(let attempt=1; attempt<=QC_ATTEMPTS; attempt++){
       try{
-        await ffe2Char.writeValue(buildFrame(QC_MAIN, QC_SUB, [QC_MODE_NORMAL]).buffer);
+        await writeBleGatt(ffe2Char, buildFrame(QC_MAIN, QC_SUB, [QC_MODE_NORMAL]).buffer, '质控条测试');
       }catch(err){
         logCmd('发送失败', '质控条测试：'+err.message);
         if(!ffe2Char) return null;
