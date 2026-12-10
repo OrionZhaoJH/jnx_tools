@@ -51,8 +51,8 @@ function splitOdd(values) {
   return [0, 1, 2, 3].map(k => Array.from(b.slice(k * 231, (k + 1) * 231)));
 }
 
-function frame(payload, ll, line = 1, seg = 1) {
-  return Uint8Array.from([0x5B, 0x0D, 0x0A, ll, 0x05, line, 0x04, seg, ...payload, 0x5D]);
+function frame(payload, ll, line = 1, seg = 1, main = 0x05) {
+  return Uint8Array.from([0x5B, 0x0D, 0x0A, ll, main, line, 0x04, seg, ...payload, 0x5D]);
 }
 
 test('raw frame parser accepts the 240-byte firmware frame (231B payload)', () => {
@@ -80,6 +80,20 @@ test('raw frame parser accepts the 241-byte 232B-payload frame with LL=F0 or F1'
     assert.equal(r.payload.length, 232);
     assert.equal(r.payload[231], (231 * 3) & 0xff);
   }
+});
+
+test('raw frame parser accepts memory frames only with main 0x15', () => {
+  const c = makeContext();
+  const payload = Array.from({ length: 231 }, (_, i) => (i + 7) & 0xff);
+  const f = frame(payload, 0xF0, 2, 3, 0x15);
+  const r = c.parseRawDataFrame(f, 2, 3, 0x15);
+  assert.ok(r);
+  assert.equal(r.frameLen, 240);
+  assert.equal(r.payload.length, 231);
+  assert.equal(r.payload[0], 7);
+  // 默认主指令 0x05 不应把 0x15 内存帧当成 FLASH 帧
+  assert.equal(c.parseRawDataFrame(f, 2, 3), null);
+  assert.equal(c.parseRawDataFrame(f, 1, 3, 0x15), null);
 });
 
 test('raw frame parser skips the 9-byte request echo and validates line/segment', () => {
@@ -197,4 +211,9 @@ test('raw query talks to FFE4, not FFE2', () => {
   assert.match(source, /id="rawLogWrap" hidden/);
   assert.match(source, /const FFE4_SERVICE='0000ffe4-0000-1000-8000-00805f9b34fb';/);
   assert.match(source, /COMMON_SERVICES=\[[^\]]*FFE4_SERVICE/);
+  assert.match(source, /id="btnRawQuery"[^>]*>读取FLASH</);
+  assert.match(source, /class="btn btn-primary btn-sm" id="btnRawMemQuery"[^>]*>读取内存</);
+  assert.match(ui, /buildFrame\(main,line,\[0x04,seg\]\)/);
+  assert.match(pure, /function parseRawDataFrame\(bytes, line, seg, main=0x05\)/);
+  assert.match(source, /runRawQuery\(0x15\)/);
 });
