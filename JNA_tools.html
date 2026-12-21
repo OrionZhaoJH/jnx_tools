@@ -378,6 +378,11 @@
   .ts-write-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap;}
   .ts-write-divider{width:1px;height:22px;background:var(--border);flex:none;}
   .ts-result-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:8px;margin-bottom:8px;}
+  .ts-hist-group{padding:10px 0;border-top:1px solid var(--border);}
+  .ts-hist-group:first-child{border-top:none;padding-top:0;}
+  .ts-hist-group:last-child{padding-bottom:0;}
+  .ts-hist-group .ts-result-grid{margin-bottom:0;}
+  .ts-hist-title{font-size:.82rem;font-weight:600;color:var(--text);margin-bottom:6px;}
   .ts-result-item{text-align:left;background:var(--surface-2,var(--surface));border:1px solid var(--border);border-radius:6px;padding:6px 8px;min-width:0;}
   .ts-result-item .cmd-result-label{text-align:left;}
   .ts-result-item .cmd-result-num{font-size:.82rem;text-align:left;word-break:break-all;}
@@ -797,7 +802,8 @@
             <div class="cmd-card-actions">
               <label class="cmd-field">来源
                 <select id="tsSourceSelect" class="raw-select">
-                  <option value="0" selected>当前开机</option>
+                  <option value="all" selected>全部</option>
+                  <option value="0">当前开机</option>
                   <option value="1">前第 1 条</option>
                   <option value="2">前第 2 条</option>
                   <option value="3">前第 3 条</option>
@@ -3346,33 +3352,75 @@ const Utils = {
     await sendTsAbsTime(sec, '设定时间', resultTsWrite);
   }
 
+  const TS_EVENT_FIELD_NAMES=['绝对时间','开机时间','开始检测时间','加样时间','测试结束时间','超时时间','故障时间'];
+  const TS_EVENT_SOURCE_LABELS=['当前开机','前第 1 条','前第 2 条','前第 3 条','前第 4 条'];
+
+  function renderTsEventPayload(r){
+    let html='<div class="ts-result-grid">';
+    let validCount=0;
+    for(let i=0;i<r.values.length;i++){
+      const v=r.values[i];
+      const ok=((r.validMask>>i)&1)===1 && v!==0xFFFFFFFF;
+      let text='-- (未生效)';
+      if(ok){
+        validCount++;
+        if(i===0) text=formatTsLocal(v)+' ('+v+' s)';
+        else text=formatTsDurationMs(v);
+      }
+      html+=tsResultItem(TS_EVENT_FIELD_NAMES[i], text);
+    }
+    html+='</div>';
+    const srcLabel=TS_EVENT_SOURCE_LABELS[r.source]||('来源 '+r.source);
+    const maskText='0x'+r.validMask.toString(16).toUpperCase().padStart(2,'0');
+    return {html, validCount, title: srcLabel+' · 有效 '+validCount+'/7 · 位图 '+maskText};
+  }
+
   async function queryTsEventTimes(){
     if(!ffe4Char){ tsShowResult(resultTsQuery,'err','FFE4 未就绪'); return; }
-    const source=parseInt(tsSourceSelect ? tsSourceSelect.value : '0',10)||0;
-    const frame=buildFfe4Frame(0x25,[source&0xFF,0,0]);
-    tsShowResult(resultTsQuery,'info','查询事件时间戳中...');
+    const selected=tsSourceSelect ? tsSourceSelect.value : 'all';
+    const allMode=selected==='all';
+    const sources=allMode?[0,1,2,3,4]:[parseInt(selected,10)||0];
+    tsShowResult(resultTsQuery,'info', allMode?'准备依次查询 5 条事件时间戳...':'查询事件时间戳中...');
     try{
-      const r=await ffe4RunCommand(frame,parseFFE4EventTime);
-      if(!r){ tsShowResult(resultTsQuery,'err','查询事件时间戳超时/无有效帧'); return; }
-      const names=['绝对时间','开机时间','开始检测时间','加样时间','测试结束时间','超时时间','故障时间'];
-      let html='<div class="ts-result-grid">';
-      let validCount=0;
-      for(let i=0;i<r.values.length;i++){
-        const v=r.values[i];
-        const ok=((r.validMask>>i)&1)===1 && v!==0xFFFFFFFF;
-        let text='-- (未生效)';
-        if(ok){
-          validCount++;
-          if(i===0) text=formatTsLocal(v)+' ('+v+' s)';
-          else text=formatTsDurationMs(v);
+      const results=[];
+      for(let idx=0;idx<sources.length;idx++){
+        const source=sources[idx];
+        if(allMode){
+          tsShowResult(resultTsQuery,'info','正在查询全部（'+(idx+1)+'/5）：'+TS_EVENT_SOURCE_LABELS[source]+'...');
         }
-        html+=tsResultItem(names[i], text);
+        const frame=buildFfe4Frame(0x25,[source&0xFF,0,0]);
+        let r=null;
+        let errMsg='';
+        try{
+          r=await ffe4RunCommand(frame,parseFFE4EventTime);
+          if(!r) errMsg='超时/无有效帧';
+        }catch(err){
+          errMsg=String((err&&err.message)||err);
+        }
+        results.push({source, r, errMsg});
       }
-      html+='</div>';
-      const srcLabels=['当前开机','前第 1 条','前第 2 条','前第 3 条','前第 4 条'];
-      const srcLabel=srcLabels[r.source]||('来源 '+r.source);
-      const maskText='0x'+r.validMask.toString(16).toUpperCase().padStart(2,'0');
-      tsShowResult(resultTsQuery, validCount?'ok':'info', srcLabel+' · 有效 '+validCount+'/7 · 位图 '+maskText, html);
+      if(!allMode){
+        const item=results[0];
+        if(!item.r){ tsShowResult(resultTsQuery,'err','查询事件时间戳失败：'+item.errMsg); return; }
+        const payload=renderTsEventPayload(item.r);
+        tsShowResult(resultTsQuery, payload.validCount?'ok':'info', payload.title, payload.html);
+        return;
+      }
+      let html='';
+      let okCount=0;
+      for(const item of results){
+        const label=TS_EVENT_SOURCE_LABELS[item.source]||('来源 '+item.source);
+        if(item.r){
+          okCount++;
+          const payload=renderTsEventPayload(item.r);
+          html+='<div class="ts-hist-group"><div class="ts-hist-title">'+Utils.escapeHtml(payload.title)+'</div>'+payload.html+'</div>';
+        }else{
+          html+='<div class="ts-hist-group"><div class="ts-hist-title">'+Utils.escapeHtml(label)+'</div>'+
+            '<div class="cmd-result-status err">'+Utils.escapeHtml('读取失败：'+item.errMsg)+'</div></div>';
+        }
+      }
+      const summary='全部查询完成 · 成功 '+okCount+'/'+results.length;
+      tsShowResult(resultTsQuery, okCount===results.length?'ok':(okCount?'info':'err'), summary, html);
     }catch(err){
       tsShowResult(resultTsQuery,'err','查询失败：'+((err&&err.message)||err));
     }
