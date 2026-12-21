@@ -783,7 +783,7 @@
           <!-- 写入时间 (FFE4 0x24) -->
           <div class="cmd-card collapsed ts-write-card" id="tsWriteCard">
             <div class="cmd-card-title"><span>写入时间 (0x24)</span><span class="toggle-arrow">▾</span></div>
-            <div class="cmd-card-desc">经 FFE4 主指令 0x24 写入绝对时间（Unix 秒，大端 4 字节）：可直接写当前时间，也可通过日历选择设定时间。</div>
+            <div class="cmd-card-desc">经 FFE4 主指令 0x24 写入绝对时间（Unix 秒，大端 4 字节）：可直接写当前时间，也可通过日历选择设定时间。一次开机内仅允许写入一次，重复写入返回 F7 错误。</div>
             <div class="cmd-card-actions ts-write-row">
               <button class="btn btn-primary btn-sm" id="btnTsWriteNow" type="button">写入当前时间 (0x24)</button>
               <span class="ts-write-divider"></span>
@@ -798,7 +798,7 @@
           <!-- 查询事件时间戳 (FFE4 0x25) -->
           <div class="cmd-card collapsed ts-query-card" id="tsQueryCard">
             <div class="cmd-card-title"><span>查询事件时间戳 (0x25)</span><span class="toggle-arrow">▾</span></div>
-            <div class="cmd-card-desc">经 FFE4 主指令 0x25 查询绝对时间、开机、开始检测、加样、测试结束、超时、故障时间。</div>
+            <div class="cmd-card-desc">经 FFE4 主指令 0x25 查询绝对时间、开机、加样、测试结束、超时、故障、关机时间。</div>
             <div class="cmd-card-actions">
               <label class="cmd-field">来源
                 <select id="tsSourceSelect" class="raw-select">
@@ -3220,7 +3220,7 @@ const Utils = {
   function parseFFE4SetAbsResp(bytes){
     const frame=findFFE4Frame(bytes,0x24,8);
     if(!frame) return null;
-    return {ok:frame[5]===0x12 && frame[6]===0x01, frame};
+    return {ok:frame[5]===0x12 && frame[6]===0x01, isError:frame[5]===0xFF, errCode:frame[6], frame};
   }
 
   function parseFFE4EventTime(bytes){
@@ -3331,7 +3331,13 @@ const Utils = {
       const r=await ffe4RunCommand(frame,parseFFE4SetAbsResp);
       if(!r){ tsShowResult(resultEl,'err','写入'+sourceLabel+'超时/无有效响应'); return; }
       if(!r.ok){
-        tsShowResult(resultEl,'err','写入失败');
+        if(r.isError && r.errCode===0xF7){
+          tsShowResult(resultEl,'err','写入失败：本次开机已写入过绝对时间，不能重复写入（F7）');
+        }else if(r.isError){
+          tsShowResult(resultEl,'err','写入失败：设备返回错误 0x'+r.errCode.toString(16).toUpperCase().padStart(2,'0'));
+        }else{
+          tsShowResult(resultEl,'err','写入失败');
+        }
         return;
       }
       tsShowResult(resultEl,'ok',sourceLabel+'写入成功',
@@ -3352,7 +3358,7 @@ const Utils = {
     await sendTsAbsTime(sec, '设定时间', resultTsWrite);
   }
 
-  const TS_EVENT_FIELD_NAMES=['绝对时间','开机时间','开始检测时间','加样时间','测试结束时间','超时时间','故障时间'];
+  const TS_EVENT_FIELD_NAMES=['绝对时间','开机时间','加样时间','测试结束时间','超时时间','故障时间','关机时间'];
   const TS_EVENT_SOURCE_LABELS=['当前开机','前第 1 条','前第 2 条','前第 3 条','前第 4 条'];
 
   function renderTsEventPayload(r){
