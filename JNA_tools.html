@@ -3223,8 +3223,10 @@ const Utils = {
     return {ok:frame[5]===0x12 && frame[6]===0x01, isError:frame[5]===0xFF, errCode:frame[6], frame};
   }
 
+  const FFE4_EVENT_TIME_FRAME_LEN=37;
+
   function parseFFE4EventTime(bytes){
-    const frame=findFFE4Frame(bytes,0x25,240);
+    const frame=findFFE4Frame(bytes,0x25,FFE4_EVENT_TIME_FRAME_LEN);
     if(!frame) return null;
     const values=[];
     for(let i=0;i<7;i++) values.push(ffe4ReadU32(frame,8+i*4));
