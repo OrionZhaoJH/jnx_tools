@@ -298,6 +298,8 @@
   .cmd-input{width:68px;padding:4px 6px;border:1.5px solid var(--border);border-radius:6px;font-size:.78rem;color:var(--text);text-align:center;outline:none;background:var(--surface);}
   .cmd-input:focus{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft);}
   .cmd-input:disabled{opacity:.45;cursor:not-allowed;}
+  /* MAC / SN 读写共用输入框：覆盖 .cmd-input 的固定宽度，撑满一行 */
+  .cmd-input.mac-input,.cmd-input.sn-input{width:auto;flex:1 1 150px;min-width:150px;text-align:center;font-family:'Consolas','Monaco',monospace;letter-spacing:.5px;}
   .cmd-result{
     background:#f8fafc;border:1px solid var(--border);border-radius:8px;padding:10px 12px;min-height:70px;
     margin-top:auto; /* 结果区贴卡片底部对齐，配合等高后同行卡片结果框底边平齐 */
@@ -312,6 +314,9 @@
   .cmd-result-status.info{color:var(--accent);}
   .cmd-result-status.ok{color:var(--success);}
   .cmd-result-status.err{color:var(--danger);}
+  .inline-copy-result{font-size:.8rem;color:var(--text-muted);white-space:nowrap;align-self:center;}
+  .inline-copy-result.ok{color:var(--success);}
+  .inline-copy-result.err{color:var(--danger);}
   @media(max-width:600px){
     .cmd-grid{grid-template-columns:1fr;}
     /* 按钮保持一行内联，空间不够再自动换行 */
@@ -647,6 +652,34 @@
             <div class="cmd-result" id="resultCal"><div class="cmd-result-empty">等待查询...</div></div>
           </div>
 
+          <!-- MAC 读写 -->
+          <div class="cmd-card collapsed">
+            <div class="cmd-card-title"><span>MAC 读写</span><span class="toggle-arrow">▾</span></div>
+            <div class="cmd-card-desc">读：主指令 0xA1 / 从指令 0x01（data 固定 00），应答 6 字节 MAC（高位在前）。写：0xA1 / 0x02 + 6 字节 MAC。输入支持 <b>84C2E4030049</b> 或 <b>84:C2:E4:03:00:49</b>（空格、连字符分隔亦可）。</div>
+            <div class="cmd-card-actions">
+              <input type="text" id="macInput" class="cmd-input mac-input" placeholder="84C2E4030049" maxlength="23" spellcheck="false" autocomplete="off" />
+              <button class="btn btn-primary btn-sm" id="btnReadMac">读取</button>
+              <button class="btn btn-danger btn-sm" id="btnWriteMac">写入</button>
+              <button class="btn btn-sm" id="btnCopyMac" disabled>复制</button>
+              <span id="macCopyResult" class="inline-copy-result"></span>
+            </div>
+            <div class="cmd-result" id="resultMac"><div class="cmd-result-empty">等待操作...</div></div>
+          </div>
+
+          <!-- SN 读写 -->
+          <div class="cmd-card collapsed">
+            <div class="cmd-card-title"><span>SN 读写</span><span class="toggle-arrow">▾</span></div>
+            <div class="cmd-card-desc">SN 为 <b>5 字节</b>。读：主指令 0xA2 / 从指令 0x01（data 固定 00），应答 5 字节 SN（高位在前）。写：0xA2 / 0x02 + 5 字节 SN。输入框填 10 个 hex 字符（如 <b>2608100001</b>，可带 : / - / 空格分隔）。</div>
+            <div class="cmd-card-actions">
+              <input type="text" id="snInput" class="cmd-input sn-input" placeholder="2608100001" maxlength="32" spellcheck="false" autocomplete="off" />
+              <button class="btn btn-primary btn-sm" id="btnReadSn">读取</button>
+              <button class="btn btn-danger btn-sm" id="btnWriteSn">写入</button>
+              <button class="btn btn-sm" id="btnCopySn" disabled>复制</button>
+              <span id="snCopyResult" class="inline-copy-result"></span>
+            </div>
+            <div class="cmd-result" id="resultSn"><div class="cmd-result-empty">等待操作...</div></div>
+          </div>
+
           <!-- 设置检测时间 -->
           <div class="cmd-card collapsed">
             <div class="cmd-card-title"><span>设置检测时间</span><span class="toggle-arrow">▾</span></div>
@@ -916,11 +949,24 @@ const Utils = {
   const resultBrightness=document.getElementById('resultBrightness');
   const btnBrightnessEnter=document.getElementById('btnBrightnessEnter');
   const btnBrightnessExit=document.getElementById('btnBrightnessExit');
+  // MAC / SN 读写（FFE2 主指令 0xA1 / 0xA2）
+  const macInput=document.getElementById('macInput');
+  const btnReadMac=document.getElementById('btnReadMac');
+  const btnWriteMac=document.getElementById('btnWriteMac');
+  const btnCopyMac=document.getElementById('btnCopyMac');
+  const macCopyResult=document.getElementById('macCopyResult');
+  const resultMac=document.getElementById('resultMac');
+  const snInput=document.getElementById('snInput');
+  const btnReadSn=document.getElementById('btnReadSn');
+  const btnWriteSn=document.getElementById('btnWriteSn');
+  const btnCopySn=document.getElementById('btnCopySn');
+  const snCopyResult=document.getElementById('snCopyResult');
+  const resultSn=document.getElementById('resultSn');
   // 单次测试：固件已优化，间隔固定 900ms、最多重试 3 次（不再单独设置）
   const TEST_DELAY_MS=900;
   const TEST_RETRIES=3;
   // FFE2 命令交互所有可操作控件（FFE2 发现前全部禁用）
-  const ffe2Controls=[detectTimeSelect,btnSetDetectTime,btnTestIntegral,btnTestNormal,btnCalBoot,btnCalMac,btnLightC,btnLightB,btnLightT,btnBrightnessEnter,btnBrightnessExit,btnReboot,btnShutdown];
+  const ffe2Controls=[detectTimeSelect,btnSetDetectTime,btnTestIntegral,btnTestNormal,btnCalBoot,btnCalMac,btnLightC,btnLightB,btnLightT,btnBrightnessEnter,btnBrightnessExit,btnReboot,btnShutdown,macInput,btnReadMac,btnWriteMac,snInput,btnReadSn,btnWriteSn];
   // ---- 原始数据回读（FFE4 0x05/0x15） ----
   const rawResultBadge=document.getElementById('rawResultBadge');
   const rawBadge=document.getElementById('rawBadge');
@@ -980,6 +1026,8 @@ const Utils = {
   const activePolls=new Map(); // characteristic -> intervalId
   const ffe2ResponseBuffer=[]; // FFE2 通知缓存，用于命令响应匹配
   let cmdBusy=false;
+  let lastMacStr='';   // 最近一次读取/写入成功的 MAC（冒号分隔，供复制）
+  let lastSnStr='';    // 最近一次读取/写入成功的 SN（紧凑 10 位 hex，供复制）
   const MAX_RAW=500;
   // 原始数据回读状态（FFE4 0x05/0x01）
   const RAW_POINTS=464;
@@ -1459,9 +1507,16 @@ const Utils = {
     jnaFields.querySelectorAll('.field-value, .field-raw').forEach(el=>el.textContent='--');
     jnaFields.querySelectorAll('.field-box').forEach(el=>el.classList.remove('flash'));
     // 命令卡片结果
-    [resultSingleTest,resultCal,resultDetectTime,resultLight,resultDevice].forEach(el=>{
+    [resultSingleTest,resultCal,resultDetectTime,resultLight,resultDevice,resultMac,resultSn].forEach(el=>{
       if(el) el.innerHTML='<div class="cmd-result-empty">等待操作...</div>';
     });
+    // MAC / SN 复制按钮需重新读取后才能用
+    lastMacStr='';
+    lastSnStr='';
+    if(btnCopyMac) btnCopyMac.disabled=true;
+    if(btnCopySn) btnCopySn.disabled=true;
+    if(macInput) macInput.value='';
+    if(snInput) snInput.value='';
     // 实时曲线：清空上一台设备的数据，否则新旧曲线会接在同一条线上
     if(typeof clearRtChartData==='function') clearRtChartData();
     clearRawData();
@@ -1829,6 +1884,254 @@ const Utils = {
       setBusy(false);
     }
   }
+
+  // ---- FFE2 命令：MAC / SN 读写（主指令 0xA1 / 0xA2） ----
+  // 协议参考 JNC_tools.html：
+  //   读 MAC：5B 0D 0A 08 A1 01 00 5D -> 5B 0D 0A 0D A1 11 [MAC×6] 5D
+  //   写 MAC：5B 0D 0A 0D A1 02 [MAC×6] 5D -> 5B 0D 0A 08 A1 12 [01 成功/02 失败] 5D
+  //   读 SN ：5B 0D 0A 08 A2 01 00 5D -> 5B 0D 0A 0C A2 11 [SN×5] 5D
+  //   写 SN ：5B 0D 0A 0C A2 02 [SN×5] 5D -> 5B 0D 0A 08 A2 12 [01 成功/02 失败] 5D
+  // 数据均为原始字节、高位在前；应答按帧内长度字段定位，MAC 取前 6 字节、SN 取前 5 字节（不裁尾部 0x00）。
+  const MAC_DATA_LEN=6;
+  const SN_DATA_LEN=5;
+
+  function bytesToHex(bytes, sep){
+    return Array.from(bytes,b=>b.toString(16).padStart(2,'0').toUpperCase()).join(sep||'');
+  }
+
+  // 输入校验：12 个 hex 字符，支持 84:C2:E4:03:00:49 / 84-C2-... / 84 C2 ... 分隔格式
+  function parseMacInput(raw){
+    const s=(raw||'').trim();
+    if(!s) return {err:'请输入 MAC 地址'};
+    const hex=s.replace(/[\s:\-]/g,'');
+    if(/[^0-9a-fA-F]/.test(hex)) return {err:'含非法字符（只允许 0-9 / A-F 及分隔符 : - 空格）'};
+    if(hex.length!==12) return {err:'需要 12 个 hex 字符（当前 '+hex.length+' 个）'};
+    const bytes=[];
+    for(let i=0;i<MAC_DATA_LEN;i++) bytes.push(parseInt(hex.substr(i*2,2),16));
+    return {bytes, hex:hex.toUpperCase(), pretty:bytesToHex(bytes,':')};
+  }
+
+  // SN 输入校验：10 个 hex 字符 = 5 字节（可带 : - 空格分隔）
+  function parseSnInput(raw){
+    const s=(raw||'').trim();
+    if(!s) return {err:'请输入 SN'};
+    const hex=s.replace(/[\s:\-]/g,'');
+    if(/[^0-9a-fA-F]/.test(hex)) return {err:'SN 只能包含 0-9 / A-F 及分隔符 : - 空格'};
+    if(hex.length!==10) return {err:'SN 需要 10 个 hex 字符（5 字节，当前 '+hex.length+' 个）'};
+    const bytes=[];
+    for(let i=0;i<SN_DATA_LEN;i++) bytes.push(parseInt(hex.substr(i*2,2),16));
+    return {bytes, hex:hex.toUpperCase(), spaced:bytesToHex(bytes,' ')};
+  }
+
+  async function readDeviceMac(){
+    if(cmdBusy) return;
+    setBusy(true);
+    setCardResult(resultMac, {type:'info', message:'正在读取 MAC...'});
+    try{
+      const {dv, raw}=await queryResponseAfter(
+        buildFrame(0xA1,0x01,[0x00]),
+        500,
+        dv=>{
+          const p=parseCmdResponse(dv);
+          return !!(p && p.main===0xA1 && p.sub===0x11 && p.data.length>=MAC_DATA_LEN);
+        },
+        2, true
+      );
+      if(!dv){
+        logCmd('失败', '读取 MAC：未收到有效应答');
+        setCardResult(resultMac, {type:'err', message:'读取失败：未收到有效应答', raw: raw?('Raw: '+raw):''});
+        return;
+      }
+      const parsed=parseCmdResponse(dv);
+      const mac=parsed.data.slice(0,MAC_DATA_LEN);
+      lastMacStr=bytesToHex(mac,':');
+      if(macInput) macInput.value=bytesToHex(mac);
+      if(btnCopyMac) btnCopyMac.disabled=false;
+      logCmd('成功', 'MAC 地址：'+lastMacStr+'（帧长 '+parsed.len+'B / 数据域 '+parsed.data.length+'B）');
+      setCardResult(resultMac, {type:'ok', message:'MAC 地址：'+lastMacStr, raw:'Raw: '+parsed.hex});
+    }catch(err){
+      logCmd('失败', '读取 MAC 失败：'+err.message);
+      setCardResult(resultMac, {type:'err', message:'读取失败：'+err.message});
+    }finally{
+      setBusy(false);
+      refreshFeatureState();
+    }
+  }
+
+  async function writeDeviceMac(){
+    if(cmdBusy) return;
+    const p=parseMacInput(macInput?macInput.value:'');
+    if(p.err){
+      logCmd('失败', '写入 MAC 校验不通过：'+p.err);
+      setCardResult(resultMac, {type:'err', message:'MAC 格式错误：'+p.err});
+      if(macInput) macInput.focus();
+      return;
+    }
+    const frame=buildFrame(0xA1,0x02,p.bytes);
+    if(!confirm('确认写入设备 MAC 地址？\n\n  MAC：'+p.pretty+'\n  帧：'+frameToHex(frame)+
+                '\n\n写入后设备地址将被永久修改，可能需重新上电/重连才能生效。')){
+      setCardResult(resultMac, {type:'info', message:'已取消写入（'+p.pretty+'）'});
+      return;
+    }
+    setBusy(true);
+    setCardResult(resultMac, {type:'info', message:'正在写入 MAC...'});
+    try{
+      const {dv, raw}=await queryResponseAfter(
+        frame,
+        500,
+        dv=>{
+          const q=parseCmdResponse(dv);
+          return !!(q && q.main===0xA1 && q.sub===0x12 && q.data.length>=1);
+        },
+        2, false
+      );
+      if(!dv){
+        logCmd('失败', '写入 MAC：未收到有效应答');
+        setCardResult(resultMac, {type:'err', message:'写入失败：未收到有效应答', raw: raw?('Raw: '+raw):''});
+        return;
+      }
+      const parsed=parseCmdResponse(dv);
+      const code=parsed.data[0];
+      if(code===0x01){
+        lastMacStr=p.pretty;
+        if(macInput) macInput.value=p.hex;
+        if(btnCopyMac) btnCopyMac.disabled=false;
+        logCmd('成功', '写入 MAC 成功：'+p.pretty);
+        setCardResult(resultMac, {type:'ok', message:'写入成功 ✓　MAC：'+p.pretty, raw:'Raw: '+parsed.hex});
+      }else if(code===0x02){
+        logCmd('失败', '写入 MAC 失败（设备返回 02）');
+        setCardResult(resultMac, {type:'err', message:'写入失败（设备返回 02）', raw:'Raw: '+parsed.hex});
+      }else{
+        const hex=code.toString(16).padStart(2,'0').toUpperCase();
+        logCmd('异常', '写入 MAC 应答值异常：'+hex);
+        setCardResult(resultMac, {type:'err', message:'应答值异常（'+hex+'，期望 01/02）', raw:'Raw: '+parsed.hex});
+      }
+    }catch(err){
+      logCmd('失败', '写入 MAC 失败：'+err.message);
+      setCardResult(resultMac, {type:'err', message:'写入失败：'+err.message});
+    }finally{
+      setBusy(false);
+      refreshFeatureState();
+    }
+  }
+
+  async function readDeviceSn(){
+    if(cmdBusy) return;
+    setBusy(true);
+    setCardResult(resultSn, {type:'info', message:'正在读取 SN...'});
+    try{
+      const {dv, raw}=await queryResponseAfter(
+        buildFrame(0xA2,0x01,[0x00]),
+        500,
+        dv=>{
+          const p=parseCmdResponse(dv);
+          return !!(p && p.main===0xA2 && p.sub===0x11 && p.data.length>=SN_DATA_LEN);
+        },
+        2, true
+      );
+      if(!dv){
+        logCmd('失败', '读取 SN：未收到有效应答');
+        setCardResult(resultSn, {type:'err', message:'读取失败：未收到有效应答', raw: raw?('Raw: '+raw):''});
+        return;
+      }
+      const parsed=parseCmdResponse(dv);
+      const sn=parsed.data.slice(0,SN_DATA_LEN);
+      const snHex=bytesToHex(sn);
+      const snSpaced=bytesToHex(sn,' ');
+      lastSnStr=snHex;
+      if(snInput) snInput.value=snHex;
+      if(btnCopySn) btnCopySn.disabled=false;
+      logCmd('成功', 'SN：'+snSpaced+'（5 字节 / 帧长 '+parsed.len+'B / 数据域 '+parsed.data.length+'B）');
+      setCardResult(resultSn, {type:'ok', message:'SN：'+snSpaced, raw:'Raw: '+parsed.hex});
+    }catch(err){
+      logCmd('失败', '读取 SN 失败：'+err.message);
+      setCardResult(resultSn, {type:'err', message:'读取失败：'+err.message});
+    }finally{
+      setBusy(false);
+      refreshFeatureState();
+    }
+  }
+
+  async function writeDeviceSn(){
+    if(cmdBusy) return;
+    const p=parseSnInput(snInput?snInput.value:'');
+    if(p.err){
+      logCmd('失败', '写入 SN 校验不通过：'+p.err);
+      setCardResult(resultSn, {type:'err', message:'SN 格式错误：'+p.err});
+      if(snInput) snInput.focus();
+      return;
+    }
+    const frame=buildFrame(0xA2,0x02,p.bytes);
+    if(!confirm('确认写入设备 SN？\n\n  SN：'+p.spaced+'\n  帧：'+frameToHex(frame)+
+                '\n\n写入后设备 SN 将被永久修改。')){
+      setCardResult(resultSn, {type:'info', message:'已取消写入（'+p.hex+'）'});
+      return;
+    }
+    setBusy(true);
+    setCardResult(resultSn, {type:'info', message:'正在写入 SN...'});
+    try{
+      const {dv, raw}=await queryResponseAfter(
+        frame,
+        500,
+        dv=>{
+          const q=parseCmdResponse(dv);
+          return !!(q && q.main===0xA2 && q.sub===0x12 && q.data.length>=1);
+        },
+        2, false
+      );
+      if(!dv){
+        logCmd('失败', '写入 SN：未收到有效应答');
+        setCardResult(resultSn, {type:'err', message:'写入失败：未收到有效应答', raw: raw?('Raw: '+raw):''});
+        return;
+      }
+      const parsed=parseCmdResponse(dv);
+      const code=parsed.data[0];
+      if(code===0x01){
+        lastSnStr=p.hex;
+        if(snInput) snInput.value=p.hex;
+        if(btnCopySn) btnCopySn.disabled=false;
+        logCmd('成功', '写入 SN 成功：'+p.spaced);
+        setCardResult(resultSn, {type:'ok', message:'写入成功 ✓　SN：'+p.spaced, raw:'Raw: '+parsed.hex});
+      }else if(code===0x02){
+        logCmd('失败', '写入 SN 失败（设备返回 02）');
+        setCardResult(resultSn, {type:'err', message:'写入失败（设备返回 02）', raw:'Raw: '+parsed.hex});
+      }else{
+        const hex=code.toString(16).padStart(2,'0').toUpperCase();
+        logCmd('异常', '写入 SN 应答值异常：'+hex);
+        setCardResult(resultSn, {type:'err', message:'应答值异常（'+hex+'，期望 01/02）', raw:'Raw: '+parsed.hex});
+      }
+    }catch(err){
+      logCmd('失败', '写入 SN 失败：'+err.message);
+      setCardResult(resultSn, {type:'err', message:'写入失败：'+err.message});
+    }finally{
+      setBusy(false);
+      refreshFeatureState();
+    }
+  }
+
+  // 通用复制：写剪贴板（含非安全上下文兜底）+ 在指定提示元素显示「已复制 ✓ / 复制失败」，2s 自动清除
+  async function copyTextWithHint(text, hintEl){
+    if(!text) return;
+    let ok=false;
+    try{
+      await navigator.clipboard.writeText(text);
+      ok=true;
+    }catch(err){
+      try{
+        const ta=document.createElement('textarea');
+        ta.value=text; ta.style.position='fixed'; ta.style.opacity='0';
+        document.body.appendChild(ta); ta.select(); ok=document.execCommand('copy'); document.body.removeChild(ta);
+      }catch(e){ ok=false; }
+    }
+    if(hintEl){
+      hintEl.textContent=ok?'已复制 ✓':'复制失败';
+      hintEl.className='inline-copy-result '+(ok?'ok':'err');
+      clearTimeout(copyTextWithHint._t);
+      copyTextWithHint._t=setTimeout(()=>{ hintEl.textContent=''; hintEl.className='inline-copy-result'; }, 2000);
+    }
+  }
+  function copyMacAddr(){ copyTextWithHint(lastMacStr, macCopyResult); }
+  function copySnAddr(){ copyTextWithHint(lastSnStr, snCopyResult); }
 
   // 单次测试 / 查询校准值共用：发送主指令 mainCmd + 从指令 0x01 + data[mode]，等待 delayMs 后回读，
   // 校验响应（主指令匹配、从指令 0x11、6 字节数据），不符则自动重试。
@@ -3115,6 +3418,37 @@ const Utils = {
   btnShutdown.addEventListener('click', ()=>sendControlCommand(0x03,'关闭设备'));
   btnBrightnessEnter.addEventListener('click', ()=>sendBrightnessMode(0x01,'进入亮度计模式'));
   btnBrightnessExit.addEventListener('click', ()=>sendBrightnessMode(0x02,'退出亮度计模式'));
+  // MAC / SN 读写（参考 JNC_tools.html：读/写共用输入框，写入前校验 + 二次确认）
+  btnReadMac.title='发送: '+frameToHex(buildFrame(0xA1,0x01,[0x00]))+
+                   '\n应答: 5B 0D 0A 0D A1 11 [MAC×6] 5D（MAC 高位在前）';
+  btnWriteMac.title='写入框内 MAC（12 个 hex 字符，支持 : / - / 空格分隔）\n'+
+                    '发送: 5B 0D 0A 0D A1 02 [MAC×6] 5D\n'+
+                    '例: 84C2E4030049 → 5B 0D 0A 0D A1 02 84 C2 E4 03 00 49 5D\n'+
+                    '应答: 5B 0D 0A 08 A1 12 [01=成功 / 02=失败] 5D\n'+
+                    '写入前会校验格式并弹窗二次确认';
+  btnReadMac.addEventListener('click', readDeviceMac);
+  btnWriteMac.addEventListener('click', writeDeviceMac);
+  btnCopyMac.addEventListener('click', copyMacAddr);
+  if(macInput){
+    macInput.addEventListener('keydown', (e)=>{
+      if(e.key==='Enter'){ e.preventDefault(); writeDeviceMac(); }
+    });
+  }
+  btnReadSn.title='发送: '+frameToHex(buildFrame(0xA2,0x01,[0x00]))+
+                  '\n应答: 5B 0D 0A 0C A2 11 [SN×5] 5D（SN 高位在前）';
+  btnWriteSn.title='写入框内 SN（10 个 hex 字符 = 5 字节）\n'+
+                   '发送: 5B 0D 0A 0C A2 02 [SN×5] 5D\n'+
+                   '例: 2608100001 → 5B 0D 0A 0C A2 02 26 08 10 00 01 5D\n'+
+                   '应答: 5B 0D 0A 08 A2 12 [01=成功 / 02=失败] 5D\n'+
+                   '写入前会校验格式并弹窗二次确认';
+  btnReadSn.addEventListener('click', readDeviceSn);
+  btnWriteSn.addEventListener('click', writeDeviceSn);
+  btnCopySn.addEventListener('click', copySnAddr);
+  if(snInput){
+    snInput.addEventListener('keydown', (e)=>{
+      if(e.key==='Enter'){ e.preventDefault(); writeDeviceSn(); }
+    });
+  }
   // 单次测试：间隔固定 900ms、最多 3 次（仅首次发送命令，重试仅读取）
   btnTestIntegral.addEventListener('click', ()=>{
     runCmdQuery(0x06, 0x01, TEST_DELAY_MS, '命令发送中...', resultSingleTest, '积分球测试', {attempts:TEST_RETRIES, resendOnRetry:false});
@@ -3223,6 +3557,37 @@ const Utils = {
       +'\njsQR 已加载: '+(typeof window.jsQR==='function'?'是':'否');
   }
   let qrActive=false, qrStream=null, qrCanvas=null, qrCtx=null, qrCanvas2=null, qrCtx2=null, qrCanvas3=null, qrCtx3=null, qrOpenAt=0, qrFramesSeen=0, qrBdRuns=0, qrJsRuns=0, qrJsErrors=0;
+
+  // 扫码内容支持两种格式（均只回填 MAC/SN 输入框，不自动写入）：
+  //   1) 与 JNC 相同的标签格式：JNC4BAE12A71454,JNC2510700000
+  //      （JNA 标签前缀为 JNA，同样兼容；第一段 12 位 hex = MAC，第二段 10 位 hex = SN 的 5 字节）
+  //   2) URL 格式：https://www.shlxkj.info/?scanMac=84C2E40303DF&deviceNumber=JNA2510700236
+  //      scanMac = MAC（12 位 hex）；deviceNumber 去掉 JNA/JNC 前缀后 10 位 = SN（2510700236 → 25 10 70 02 36）
+  function parseQrMac(text){
+    const s=String(text||'');
+    const mUrl=/[?&]scanMac=([0-9A-Fa-f]{12})(?![0-9A-Fa-f])/i.exec(s);
+    if(mUrl) return mUrl[1].toUpperCase();
+    const mTag=/(?:JNC|JNA)([0-9A-Fa-f]{12})(?![0-9A-Fa-f])/i.exec(s);
+    return mTag ? mTag[1].toUpperCase() : null;
+  }
+  function parseQrSn(text){
+    const s=String(text||'');
+    const mUrl=/[?&]deviceNumber=(?:JNC|JNA)?([0-9A-Fa-f]{10})(?![0-9A-Za-z])/i.exec(s);
+    if(mUrl) return mUrl[1].toUpperCase();
+    const segs=[...s.matchAll(/(?:JNC|JNA)([0-9A-Za-z]+)/gi)].map(m=>m[1]);
+    const ok=v=>/^[0-9A-F]{10}$/i.test(v);
+    if(segs.length>=2 && ok(segs[1])) return segs[1].toUpperCase();
+    for(const v of segs){ if(ok(v)) return v.toUpperCase(); }
+    return null;
+  }
+  // 展开对应卡片并滚动到输入框
+  function revealQrInput(resultEl, inputEl){
+    const card=resultEl ? resultEl.closest('.cmd-card') : null;
+    if(card) card.classList.remove('collapsed');
+    if(inputEl){
+      try{ inputEl.scrollIntoView({block:'center',behavior:'smooth'}); }catch(e){ inputEl.scrollIntoView(); }
+    }
+  }
 
   function openQrScanner(){
     if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
@@ -3335,10 +3700,7 @@ const Utils = {
             +'\n画面:'+w+'×'+h;
         }
         if(text){
-          closeQrScanner();
-          qrResultText.textContent=text;
-          qrResult.style.display='block';
-          logToPanel('扫码','-','📷 '+text); // 同时记入数据日志
+          finalizeQr(text);
           return;
         }
       }catch(e){ /* 单帧识别失败，继续下一帧 */ }
@@ -3387,11 +3749,32 @@ const Utils = {
   function bdisabledReset(btn){ btn.disabled=false; btn.textContent='📸 对准后拍照识别'; }
   function finalizeQr(text){
     closeQrScanner();
-    qrResultText.textContent=text;
-    qrResult.style.display='block';
     logToPanel('扫码','-','📷 '+text);
+    const mac=parseQrMac(text);
+    const sn=parseQrSn(text);
+    let hit=false;
+    if(mac){
+      if(macInput) macInput.value=mac;
+      revealQrInput(resultMac, macInput);
+      setCardResult(resultMac, {type:'ok', message:'已识别 MAC：'+mac+'（确认无误后点「写入」）'});
+      hit=true;
+    }
+    if(sn){
+      if(snInput) snInput.value=sn;
+      revealQrInput(resultSn, snInput);
+      setCardResult(resultSn, {type:'ok', message:'已识别 SN：'+sn+'（确认无误后点「写入」）'});
+      hit=true;
+    }
+    if(!hit){
+      // 两种格式都未匹配：弹窗展示原始内容，便于人工判断
+      qrResultText.textContent=text;
+      qrResult.style.display='block';
+    }else{
+      qrResult.style.display='none';
+    }
   }
   document.getElementById('qrSnapBtn').addEventListener('click',snapDecode);
+  btnQrScan.title='识别 JNC/JNA 标签（如 JNC4BAE12A71454,JNC2510700000）或\n标签 URL（如 https://www.shlxkj.info/?scanMac=84C2E40303DF&deviceNumber=JNA2510700236），\n识别后自动回填 MAC / SN 输入框，不自动写入';
   btnQrScan.addEventListener('click',openQrScanner);
   document.getElementById('qrClose').addEventListener('click',closeQrScanner);
   qrOverlay.addEventListener('click',(e)=>{ if(e.target===qrOverlay) closeQrScanner(); });
