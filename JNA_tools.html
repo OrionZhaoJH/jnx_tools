@@ -253,7 +253,7 @@
   }
   .cmd-log:not(:has(.log-line))::before{content:'命令收发日志...';color:#a89f6a;}
   .raw-cmd-log{background:#1e293b;color:#bae6fd;}
-  .raw-cmd-log:not(:has(.log-line))::before{content:'FFE4 原始数据收发日志...';color:#7dd3fc;}
+  .raw-cmd-log:not(:has(.log-line))::before{content:'FFE4 命令收发日志...';color:#7dd3fc;}
   .raw-cmd-log .log-resizer{--resizer:rgba(125,211,252,.7);}
 
   /* 可拖拽调节高度的日志区（--resizer 颜色按日志类型区分） */
@@ -370,6 +370,17 @@
   .raw-chart-wrap{background:var(--surface);border:1.5px solid var(--border);border-radius:10px;padding:6px;}
   .raw-chart-wrap canvas{width:100%;height:260px;display:block;}
   .raw-hint{font-size:.72rem;color:var(--text-light);margin-top:6px;line-height:1.6;}
+  .cmd-card.raw-read-card,.cmd-card.ts-query-card{grid-column:1/-1;}
+  .cmd-card.ts-write-card{grid-column:span 2;}
+  @media(max-width:600px){ .cmd-card.ts-write-card{grid-column:auto;} }
+  .cmd-card.collapsed .raw-card-body{display:none;}
+  .ts-datetime-input{width:auto;min-width:190px;max-width:100%;font-family:'Consolas','Monaco',monospace;}
+  .ts-write-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap;}
+  .ts-write-divider{width:1px;height:22px;background:var(--border);flex:none;}
+  .ts-result-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:8px;margin-bottom:8px;}
+  .ts-result-item{text-align:left;background:var(--surface-2,var(--surface));border:1px solid var(--border);border-radius:6px;padding:6px 8px;min-width:0;}
+  .ts-result-item .cmd-result-label{text-align:left;}
+  .ts-result-item .cmd-result-num{font-size:.82rem;text-align:left;word-break:break-all;}
   @media(max-width:600px){
     .raw-chart-wrap canvas{height:220px;}
     .raw-end-field{flex-basis:100%;}
@@ -483,7 +494,7 @@
     .inline-copy-result.ok,.chart-copy-result.ok,.slot-card.status-2 .slot-status{color:#4ade80;}
     .inline-copy-result.err,.chart-copy-result.err,.slot-card.status-4 .slot-status{color:#f87171;}
     /* 浅底容器 → 深色面板 */
-    .qr-result-text,.cmd-result,.cmd-result-item{background:var(--surface-2);}
+    .qr-result-text,.cmd-result,.cmd-result-item,.ts-result-item{background:var(--surface-2);}
     /* 日志 / 提示浮层：深色块与深色页面之间补边框层次 */
     .raw-log,.cmd-log,.chart-tooltip{border:1px solid #334155;}
     /* 曲线图画布外框 */
@@ -735,54 +746,118 @@
         </div>
       </div>
 
-      <!-- 原始数据回读 (FFE4 0x05/0x15) -->
-      <div class="card">
+      <!-- 命令交互 (FFE4) -->
+      <div class="card" id="ffe4CmdCard">
         <div class="card-title">
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <span>原始数据回读(FFE4)</span>
-            <span class="raw-result-badge" id="rawResultBadge">结果 --</span>
+            <span>命令交互 (FFE4)</span>
           </div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-left:auto;">
+            <div class="log-legend" title="颜色说明">
+              <span><i class="lg-out"></i>发送</span>
+              <span><i class="lg-in"></i>接收</span>
+              <span><i class="lg-err"></i>错误</span>
+            </div>
             <button class="btn btn-sm" id="btnRawLogToggle" type="button">显示日志</button>
             <button class="btn btn-sm" id="btnClearRawLog" type="button">清空日志</button>
             <span class="feature-badge locked" id="rawBadge">未就绪</span>
           </div>
         </div>
-        <div class="raw-desc">经 FFE4 通道发送主指令 0x05（读取 FLASH）或 0x15（读取内存）/ 从指令 0x01，逐线读取 4 段原始数据（每段 231/232 字节，协议图为 116 个 u16，高位在前），合并为 464 点曲线（当前固件 460 点）；起始窗固定，拖动结尾位置实时重算结果。</div>
-        <div class="raw-toolbar">
-          <label class="raw-field">通道
-            <select id="rawLineSelect" class="raw-select">
-              <option value="all" selected>全部（C/B/T）</option>
-              <option value="1">C 线</option>
-              <option value="2">B 线</option>
-              <option value="3">T 线</option>
-            </select>
-          </label>
-          <button class="btn btn-primary btn-sm" id="btnRawQuery">读取FLASH</button>
-          <button class="btn btn-primary btn-sm" id="btnRawMemQuery">读取内存</button>
-          <button class="btn btn-sm" id="btnRawCopy" disabled>复制数据</button>
-          <button class="btn btn-sm" id="btnRawClear" disabled>清空</button>
-          <span class="raw-status" id="rawStatus">等待读取…</span>
-        </div>
-        <div class="raw-calc">
-          <label class="raw-field">起始点数 <input class="cmd-input raw-num" id="rawNs" type="number" min="1" max="464" value="5"></label>
-          <label class="raw-field">结尾点数 <input class="cmd-input raw-num" id="rawNe" type="number" min="1" max="464" value="10"></label>
-          <div class="raw-end-field">
-            <span>结尾位置</span>
-            <input class="raw-slider" id="rawEndSlider" type="range" min="0" max="463" value="463">
-            <span class="raw-end-text" id="rawEndText">第 463 点</span>
-            <button class="btn btn-sm" id="btnRawEndReset">回到末尾</button>
+
+        <div class="cmd-grid">
+          <!-- 读取当前时间 (FFE4 0x23) -->
+          <div class="cmd-card collapsed" id="tsReadCurrentCard">
+            <div class="cmd-card-title"><span>读取当前时间 (0x23)</span><span class="toggle-arrow">▾</span></div>
+            <div class="cmd-card-desc">经 FFE4 主指令 0x23 读取设备开机后毫秒数。</div>
+            <div class="cmd-card-actions">
+              <button class="btn btn-primary btn-sm" id="btnTsReadCurrent">读取当前时间 (0x23)</button>
+            </div>
+            <div class="cmd-result" id="resultTsCurrent"><div class="cmd-result-empty">等待操作...</div></div>
+          </div>
+
+          <!-- 写入时间 (FFE4 0x24) -->
+          <div class="cmd-card collapsed ts-write-card" id="tsWriteCard">
+            <div class="cmd-card-title"><span>写入时间 (0x24)</span><span class="toggle-arrow">▾</span></div>
+            <div class="cmd-card-desc">经 FFE4 主指令 0x24 写入绝对时间（Unix 秒，大端 4 字节）：可直接写当前时间，也可通过日历选择设定时间。</div>
+            <div class="cmd-card-actions ts-write-row">
+              <button class="btn btn-primary btn-sm" id="btnTsWriteNow" type="button">写入当前时间 (0x24)</button>
+              <span class="ts-write-divider"></span>
+              <label class="cmd-field">设定时间
+                <input type="datetime-local" step="1" id="tsAbsInput" class="cmd-input ts-datetime-input">
+              </label>
+              <button class="btn btn-primary btn-sm" id="btnTsSetAbs" type="button">写入设定时间 (0x24)</button>
+            </div>
+            <div class="cmd-result" id="resultTsWrite"><div class="cmd-result-empty">等待操作...</div></div>
+          </div>
+
+          <!-- 查询事件时间戳 (FFE4 0x25) -->
+          <div class="cmd-card collapsed ts-query-card" id="tsQueryCard">
+            <div class="cmd-card-title"><span>查询事件时间戳 (0x25)</span><span class="toggle-arrow">▾</span></div>
+            <div class="cmd-card-desc">经 FFE4 主指令 0x25 查询绝对时间、开机、开始检测、加样、测试结束、超时、故障时间。</div>
+            <div class="cmd-card-actions">
+              <label class="cmd-field">来源
+                <select id="tsSourceSelect" class="raw-select">
+                  <option value="0" selected>当前开机</option>
+                  <option value="1">前第 1 条</option>
+                  <option value="2">前第 2 条</option>
+                  <option value="3">前第 3 条</option>
+                  <option value="4">前第 4 条</option>
+                </select>
+              </label>
+              <button class="btn btn-primary btn-sm" id="btnTsQuery">查询事件时间戳 (0x25)</button>
+            </div>
+            <div class="cmd-result" id="resultTsQuery"><div class="cmd-result-empty">等待操作...</div></div>
+          </div>
+
+          <!-- 原始数据回读 (FFE4 0x05/0x15) -->
+          <div class="cmd-card collapsed raw-read-card" id="rawReadCard">
+            <div class="cmd-card-title">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span>原始数据回读 (FFE4 0x05 / 0x15)</span>
+                <span class="raw-result-badge" id="rawResultBadge">结果 --</span>
+              </div>
+              <span class="toggle-arrow">▾</span>
+            </div>
+            <div class="raw-card-body">
+              <div class="raw-desc">经 FFE4 通道发送主指令 0x05（读取 FLASH）或 0x15（读取内存）/ 从指令 0x01，逐线读取 4 段原始数据（每段 231/232 字节，协议图为 116 个 u16，高位在前），合并为 464 点曲线（当前固件 460 点）；起始窗固定，拖动结尾位置实时重算结果。</div>
+              <div class="raw-toolbar">
+                <label class="raw-field">通道
+                  <select id="rawLineSelect" class="raw-select">
+                    <option value="all" selected>全部（C/B/T）</option>
+                    <option value="1">C 线</option>
+                    <option value="2">B 线</option>
+                    <option value="3">T 线</option>
+                  </select>
+                </label>
+                <button class="btn btn-primary btn-sm" id="btnRawQuery">读取FLASH</button>
+                <button class="btn btn-primary btn-sm" id="btnRawMemQuery">读取内存</button>
+                <button class="btn btn-sm" id="btnRawCopy" disabled>复制数据</button>
+                <button class="btn btn-sm" id="btnRawClear" disabled>清空</button>
+                <span class="raw-status" id="rawStatus">等待读取…</span>
+              </div>
+              <div class="raw-calc">
+                <label class="raw-field">起始点数 <input class="cmd-input raw-num" id="rawNs" type="number" min="1" max="464" value="5"></label>
+                <label class="raw-field">结尾点数 <input class="cmd-input raw-num" id="rawNe" type="number" min="1" max="464" value="10"></label>
+                <div class="raw-end-field">
+                  <span>结尾位置</span>
+                  <input class="raw-slider" id="rawEndSlider" type="range" min="0" max="463" value="463">
+                  <span class="raw-end-text" id="rawEndText">第 463 点</span>
+                  <button class="btn btn-sm" id="btnRawEndReset">回到末尾</button>
+                </div>
+              </div>
+              <div class="raw-means" id="rawMeans">起始均值 — ｜ 结尾均值 —</div>
+              <div class="raw-legend">
+                <span><i style="background:#5585D9"></i>C 线</span>
+                <span><i style="background:#50CCC0"></i>B 线</span>
+                <span><i style="background:#FC6C71"></i>T 线</span>
+              </div>
+              <div class="raw-chart-wrap"><canvas id="rawChartCanvas" height="260"></canvas></div>
+              <div class="raw-hint">读取 FLASH 为设备 EEPROM 最近一次检测数据，读取内存为当前 RAM 数据；结果按 JNC 比值口径计算：起始/结尾窗各取均值，R=(tB−tT)/(tB−tC)。</div>
+              <div class="chart-tooltip" id="rawTooltip"></div>
+            </div>
           </div>
         </div>
-        <div class="raw-means" id="rawMeans">起始均值 — ｜ 结尾均值 —</div>
-        <div class="raw-legend">
-          <span><i style="background:#5585D9"></i>C 线</span>
-          <span><i style="background:#50CCC0"></i>B 线</span>
-          <span><i style="background:#FC6C71"></i>T 线</span>
-        </div>
-        <div class="raw-chart-wrap"><canvas id="rawChartCanvas" height="260"></canvas></div>
-        <div class="raw-hint">读取 FLASH 为设备 EEPROM 最近一次检测数据，读取内存为当前 RAM 数据；结果按 JNC 比值口径计算：起始/结尾窗各取均值，R=(tB−tT)/(tB−tC)。</div>
-        <div class="chart-tooltip" id="rawTooltip"></div>
+
         <div class="raw-cmd-log-wrap" id="rawLogWrap" hidden>
           <div class="cmd-log raw-cmd-log" id="rawCmdLog"></div>
         </div>
@@ -984,6 +1059,17 @@ const Utils = {
   const rawMeans=document.getElementById('rawMeans');
   const rawChartCanvas=document.getElementById('rawChartCanvas');
   const rawTooltip=document.getElementById('rawTooltip');
+  // ---- 命令交互 (FFE4) 时间戳 ----
+  const btnTsReadCurrent=document.getElementById('btnTsReadCurrent');
+  const tsAbsInput=document.getElementById('tsAbsInput');
+  const btnTsWriteNow=document.getElementById('btnTsWriteNow');
+  const btnTsSetAbs=document.getElementById('btnTsSetAbs');
+  const tsSourceSelect=document.getElementById('tsSourceSelect');
+  const btnTsQuery=document.getElementById('btnTsQuery');
+  const resultTsCurrent=document.getElementById('resultTsCurrent');
+  const resultTsWrite=document.getElementById('resultTsWrite');
+  const resultTsQuery=document.getElementById('resultTsQuery');
+  const tsControls=[btnTsReadCurrent,tsAbsInput,btnTsWriteNow,btnTsSetAbs,tsSourceSelect,btnTsQuery];
   // rawLineSelect / btnRawQuery 由 refreshRawControls() 按 FFE4 就绪状态单独管理
 
   // 质检读取：左右两组（同一场景各读 N 次，下面汇总成一张表）
@@ -1042,6 +1128,7 @@ const Utils = {
   let rawEndIdx=null;
   let rawHover=null;
   let rawQueryBusy=false;
+  let ffe4CmdBusy=false;
   let rawAbort=false;
   let rawRafId=0;
   // 质控条测试（FFE2 0x06/0x02）
@@ -1389,6 +1476,7 @@ const Utils = {
     rawRx.active=false;
     rawRx.bytes.length=0;
     rawQueryBusy=false;
+    ffe4CmdBusy=false;
     stopFFE1Poll();    qcRunning=false;
 
     // 复位 FFE2/FFE4 特征引用（数据与日志保留）
@@ -1507,9 +1595,11 @@ const Utils = {
     jnaFields.querySelectorAll('.field-value, .field-raw').forEach(el=>el.textContent='--');
     jnaFields.querySelectorAll('.field-box').forEach(el=>el.classList.remove('flash'));
     // 命令卡片结果
-    [resultSingleTest,resultCal,resultDetectTime,resultLight,resultDevice,resultMac,resultSn].forEach(el=>{
+    [resultSingleTest,resultCal,resultDetectTime,resultLight,resultDevice,resultMac,resultSn,
+     resultTsCurrent,resultTsWrite,resultTsQuery].forEach(el=>{
       if(el) el.innerHTML='<div class="cmd-result-empty">等待操作...</div>';
     });
+    fillTsAbsNow();
     // MAC / SN 复制按钮需重新读取后才能用
     lastMacStr='';
     lastSnStr='';
@@ -2910,17 +3000,18 @@ const Utils = {
 
   function refreshRawControls(){
     const canUse=!!(ffe4Char && (ffe4Char.properties.read || ffe4Char.properties.notify || ffe4Char.properties.indicate));
-    const ready=canUse && !rawQueryBusy && !cmdBusy;
+    const ready=canUse && !rawQueryBusy && !cmdBusy && !ffe4CmdBusy;
     if(btnRawQuery) btnRawQuery.disabled=!ready;
     if(btnRawMemQuery) btnRawMemQuery.disabled=!ready;
     if(rawLineSelect) rawLineSelect.disabled=!ready;
+    for(const el of tsControls) if(el) el.disabled=!ready;
     const has=!!(rawData.C || rawData.B || rawData.T);
     if(btnRawCopy) btnRawCopy.disabled=!has;
     if(btnRawClear) btnRawClear.disabled=!has;
     for(const el of [rawNs,rawNe,rawEndSlider,btnRawEndReset]) if(el) el.disabled=!has;
     if(rawBadge){
       rawBadge.className='feature-badge '+(canUse?'ready':'locked');
-      rawBadge.textContent=canUse?(rawQueryBusy?'读取中…':'已就绪'):'未就绪';
+      rawBadge.textContent=canUse?((rawQueryBusy||ffe4CmdBusy)?'通信中…':'已就绪'):'未就绪';
     }
   }
 
@@ -3088,6 +3179,210 @@ const Utils = {
       }catch(err2){ rawSetStatus('复制失败：'+err2.message,'err'); }
     }
   }
+
+  // ==== 命令交互 (FFE4)：时间戳 0x23/0x24/0x25 ====
+  function buildFfe4Frame(mainCmd, dataArr=[]){
+    // 5B 0D 0A | len | main | data... | 5D，len = 6 + data 长度
+    return new Uint8Array([0x5B,0x0D,0x0A,6+dataArr.length,mainCmd,...dataArr,0x5D]);
+  }
+
+  function ffe4ReadU32(bytes,off){
+    return ((bytes[off]<<24)|(bytes[off+1]<<16)|(bytes[off+2]<<8)|bytes[off+3])>>>0;
+  }
+
+  function findFFE4Frame(bytes, mainCmd, frameLen){
+    for(let i=0; i+frameLen<=bytes.length; i++){
+      if(bytes[i]!==0x5B || bytes[i+1]!==0x0D || bytes[i+2]!==0x0A) continue;
+      if(bytes[i+4]!==mainCmd) continue;
+      const declared=bytes[i+3];
+      if(frameLen===240){
+        if(declared!==0xF0 && declared!==0xF1) continue;
+      }else if(declared!==frameLen){
+        continue;
+      }
+      if(bytes[i+frameLen-1]!==0x5D) continue;
+      return bytes.slice(i,i+frameLen);
+    }
+    return null;
+  }
+
+  function parseFFE4CurrentTime(bytes){
+    const frame=findFFE4Frame(bytes,0x23,240);
+    return frame ? {ms:ffe4ReadU32(frame,8), frame} : null;
+  }
+
+  function parseFFE4SetAbsResp(bytes){
+    const frame=findFFE4Frame(bytes,0x24,8);
+    if(!frame) return null;
+    return {ok:frame[5]===0x12 && frame[6]===0x01, frame};
+  }
+
+  function parseFFE4EventTime(bytes){
+    const frame=findFFE4Frame(bytes,0x25,240);
+    if(!frame) return null;
+    const values=[];
+    for(let i=0;i<7;i++) values.push(ffe4ReadU32(frame,8+i*4));
+    return {source:frame[5], validMask:frame[6], values, frame};
+  }
+
+  async function ffe4RunCommand(frame, parser, timeoutMs=1500){
+    if(!ffe4Char) throw new Error('FFE4 未就绪');
+    if(rawQueryBusy || ffe4CmdBusy || cmdBusy) throw new Error('FFE4 忙，请稍候');
+    ffe4CmdBusy=true;
+    setBusy(true);
+    rawRx.active=true;
+    rawRx.bytes=[];
+    rawRx.notifyLogs=0;
+    rawRx.readLogs=0;
+    refreshRawControls();
+    try{
+      await writeRawCmdRaw(frame);
+      const t0=Date.now();
+      let lastRead=0;
+      while(Date.now()-t0<timeoutMs){
+        const found=parser(rawRx.bytes);
+        if(found){
+          logRaw('接收', frameToHex(found.frame));
+          return found;
+        }
+        const elapsed=Date.now()-t0;
+        if(elapsed-lastRead>=150){
+          lastRead=elapsed;
+          if(ffe4Char && ffe4Char.properties && ffe4Char.properties.read){
+            try{
+              const dv=await ffe4Char.readValue();
+              if(dv && dv.byteLength){
+                for(let i=0;i<dv.byteLength;i++) rawRx.bytes.push(dv.getUint8(i));
+              }
+            }catch(err){
+              console.warn('[JNA] FFE4 readValue 失败:', err);
+            }
+          }
+        }
+        await sleep(50);
+      }
+      logRaw('超时', 'FFE4 命令响应超时');
+      return null;
+    }finally{
+      rawRx.active=false;
+      rawRx.bytes=[];
+      ffe4CmdBusy=false;
+      setBusy(false);
+      refreshRawControls();
+    }
+  }
+
+  function tsPad2(n){return String(n).padStart(2,'0');}
+  function formatTsLocal(sec){
+    const d=new Date(sec*1000);
+    if(isNaN(d.getTime())) return '--';
+    return d.getFullYear()+'-'+tsPad2(d.getMonth()+1)+'-'+tsPad2(d.getDate())+' '+
+      tsPad2(d.getHours())+':'+tsPad2(d.getMinutes())+':'+tsPad2(d.getSeconds());
+  }
+  function formatTsDurationMs(ms){
+    const total=Math.max(0,Math.floor(ms/1000));
+    const h=Math.floor(total/3600), m=Math.floor((total%3600)/60), s=total%60;
+    return h+'h '+tsPad2(m)+'m '+tsPad2(s)+'s ('+ms+' ms)';
+  }
+  function fillTsAbsNow(){
+    if(!tsAbsInput) return;
+    const d=new Date();
+    tsAbsInput.value=d.getFullYear()+'-'+tsPad2(d.getMonth()+1)+'-'+tsPad2(d.getDate())+'T'+
+      tsPad2(d.getHours())+':'+tsPad2(d.getMinutes())+':'+tsPad2(d.getSeconds());
+  }
+  function tsResultItem(label,value){
+    return '<div class="ts-result-item"><div class="cmd-result-label">'+Utils.escapeHtml(label)+'</div>'+
+      '<div class="cmd-result-num">'+Utils.escapeHtml(value)+'</div></div>';
+  }
+  function tsShowResult(resultEl, type, message, extraHtml=''){
+    if(!resultEl) return;
+    resultEl.innerHTML='<div class="cmd-result-status '+type+'">'+Utils.escapeHtml(message)+'</div>'+
+      (extraHtml||'');
+    equalizeCmdRows();
+  }
+
+  async function readTsCurrentTime(){
+    if(!ffe4Char){ tsShowResult(resultTsCurrent,'err','FFE4 未就绪'); return; }
+    tsShowResult(resultTsCurrent,'info','读取当前时间中...');
+    const frame=buildFfe4Frame(0x23,[0,0,0]);
+    try{
+      const r=await ffe4RunCommand(frame,parseFFE4CurrentTime);
+      if(!r){ tsShowResult(resultTsCurrent,'err','读取当前时间超时/无有效帧'); return; }
+      tsShowResult(resultTsCurrent,'ok','当前时间（开机后）',
+        '<div class="ts-result-grid">'+tsResultItem('毫秒值', String(r.ms))+tsResultItem('时长', formatTsDurationMs(r.ms))+'</div>');
+    }catch(err){
+      tsShowResult(resultTsCurrent,'err','读取失败：'+((err&&err.message)||err));
+    }
+  }
+
+  async function sendTsAbsTime(sec, sourceLabel, resultEl){
+    if(!ffe4Char){ tsShowResult(resultEl,'err','FFE4 未就绪'); return; }
+    if(!Number.isFinite(sec) || sec<0){ tsShowResult(resultEl,'err','时间格式无效'); return; }
+    if(sec>0xFFFFFFFF){ tsShowResult(resultEl,'err','时间超出 uint32 范围'); return; }
+    const frame=buildFfe4Frame(0x24,[(sec>>>24)&0xFF,(sec>>>16)&0xFF,(sec>>>8)&0xFF,sec&0xFF]);
+    tsShowResult(resultEl,'info','写入'+sourceLabel+'中...');
+    try{
+      const r=await ffe4RunCommand(frame,parseFFE4SetAbsResp);
+      if(!r){ tsShowResult(resultEl,'err','写入'+sourceLabel+'超时/无有效响应'); return; }
+      if(!r.ok){
+        tsShowResult(resultEl,'err','写入失败');
+        return;
+      }
+      tsShowResult(resultEl,'ok',sourceLabel+'写入成功',
+        '<div class="ts-result-grid">'+tsResultItem('Unix 秒', String(sec))+tsResultItem('本地时间', formatTsLocal(sec))+'</div>');
+    }catch(err){
+      tsShowResult(resultEl,'err','写入失败：'+((err&&err.message)||err));
+    }
+  }
+
+  async function writeTsCurrentTime(){
+    await sendTsAbsTime(Math.floor(Date.now()/1000), '当前时间', resultTsWrite);
+  }
+
+  async function writeTsSetTime(){
+    const val=tsAbsInput ? tsAbsInput.value : '';
+    if(!val){ tsShowResult(resultTsWrite,'err','请先选择设定时间'); return; }
+    const sec=Math.floor(new Date(val).getTime()/1000);
+    await sendTsAbsTime(sec, '设定时间', resultTsWrite);
+  }
+
+  async function queryTsEventTimes(){
+    if(!ffe4Char){ tsShowResult(resultTsQuery,'err','FFE4 未就绪'); return; }
+    const source=parseInt(tsSourceSelect ? tsSourceSelect.value : '0',10)||0;
+    const frame=buildFfe4Frame(0x25,[source&0xFF,0,0]);
+    tsShowResult(resultTsQuery,'info','查询事件时间戳中...');
+    try{
+      const r=await ffe4RunCommand(frame,parseFFE4EventTime);
+      if(!r){ tsShowResult(resultTsQuery,'err','查询事件时间戳超时/无有效帧'); return; }
+      const names=['绝对时间','开机时间','开始检测时间','加样时间','测试结束时间','超时时间','故障时间'];
+      let html='<div class="ts-result-grid">';
+      let validCount=0;
+      for(let i=0;i<r.values.length;i++){
+        const v=r.values[i];
+        const ok=((r.validMask>>i)&1)===1 && v!==0xFFFFFFFF;
+        let text='-- (未生效)';
+        if(ok){
+          validCount++;
+          if(i===0) text=formatTsLocal(v)+' ('+v+' s)';
+          else text=formatTsDurationMs(v);
+        }
+        html+=tsResultItem(names[i], text);
+      }
+      html+='</div>';
+      const srcLabels=['当前开机','前第 1 条','前第 2 条','前第 3 条','前第 4 条'];
+      const srcLabel=srcLabels[r.source]||('来源 '+r.source);
+      const maskText='0x'+r.validMask.toString(16).toUpperCase().padStart(2,'0');
+      tsShowResult(resultTsQuery, validCount?'ok':'info', srcLabel+' · 有效 '+validCount+'/7 · 位图 '+maskText, html);
+    }catch(err){
+      tsShowResult(resultTsQuery,'err','查询失败：'+((err&&err.message)||err));
+    }
+  }
+
+  if(btnTsReadCurrent) btnTsReadCurrent.addEventListener('click', readTsCurrentTime);
+  if(btnTsWriteNow) btnTsWriteNow.addEventListener('click', writeTsCurrentTime);
+  if(btnTsSetAbs) btnTsSetAbs.addEventListener('click', writeTsSetTime);
+  if(btnTsQuery) btnTsQuery.addEventListener('click', queryTsEventTimes);
+  fillTsAbsNow();
 
   if(btnRawQuery) btnRawQuery.addEventListener('click', ()=>runRawQuery(0x05));
   if(btnRawMemQuery) btnRawMemQuery.addEventListener('click', ()=>runRawQuery(0x15));
@@ -3469,6 +3764,9 @@ const Utils = {
     title.addEventListener('click',()=>{
       card.classList.toggle('collapsed');
       equalizeCmdRows(); // 展开/折叠后重排同一行卡片高度
+      if(card.id==='rawReadCard' && !card.classList.contains('collapsed') && typeof scheduleRawChartRedraw==='function'){
+        scheduleRawChartRedraw();
+      }
     });
   });
   // 窗口尺寸变化会改变每行卡片数量，重排等高
