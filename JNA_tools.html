@@ -783,7 +783,7 @@
           <!-- 写入时间 (FFE4 0x24) -->
           <div class="cmd-card collapsed ts-write-card" id="tsWriteCard">
             <div class="cmd-card-title"><span>写入时间 (0x24)</span><span class="toggle-arrow">▾</span></div>
-            <div class="cmd-card-desc">经 FFE4 主指令 0x24 写入绝对时间（Unix 秒，大端 4 字节）：可直接写当前时间，也可通过日历选择设定时间。一次开机内仅允许写入一次，重复写入返回 F7 错误。</div>
+            <div class="cmd-card-desc">经 FFE4 主指令 0x24 写入绝对时间（Unix 秒，大端 4 字节）：可直接写当前时间，也可通过日历选择设定时间。写入成功后立即保存到 Flash；一次开机内仅允许写入一次，重复写入返回 F7 错误。</div>
             <div class="cmd-card-actions ts-write-row">
               <button class="btn btn-primary btn-sm" id="btnTsWriteNow" type="button">写入当前时间 (0x24)</button>
               <span class="ts-write-divider"></span>
