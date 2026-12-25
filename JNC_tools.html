@@ -262,6 +262,32 @@
   .cmd-result-status.info{color:var(--accent);}
   .cmd-result-status.ok{color:var(--success);}
   .cmd-result-status.err{color:var(--danger);}
+  /* ---- 命令交互 (FFE4) 时间戳 0x23/0x24/0x25（排版与 JNA_tools 同款）---- */
+  .cmd-field{display:inline-flex;align-items:center;gap:5px;font-size:.78rem;color:var(--text-muted);white-space:nowrap;}
+  .cmd-input{width:68px;padding:4px 6px;border:1.5px solid var(--border);border-radius:6px;font-size:.78rem;color:var(--text);text-align:center;outline:none;background:var(--surface);}
+  .cmd-input:focus{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft);}
+  .cmd-input:disabled{opacity:.45;cursor:not-allowed;}
+  .raw-select{padding:5px 8px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font-size:.8rem;}
+  .cmd-result-label{font-size:.65rem;color:var(--text-muted);margin-bottom:2px;}
+  .cmd-result-num{font-size:1rem;font-weight:700;color:var(--text);font-family:'Consolas','Monaco',monospace;}
+  .cmd-card.ts-query-card{grid-column:1/-1;}
+  .cmd-card.ts-write-card{grid-column:span 2;}
+  @media(max-width:600px){ .cmd-card.ts-write-card{grid-column:auto;} }
+  .ts-datetime-input{width:auto;min-width:190px;max-width:100%;font-family:'Consolas','Monaco',monospace;}
+  .ts-write-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap;}
+  .ts-write-divider{width:1px;height:22px;background:var(--border);flex:none;}
+  .ts-result-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:8px;margin-bottom:8px;}
+  .ts-hist-group{padding:10px 0;border-top:1px solid var(--border);}
+  .ts-hist-group:first-child{border-top:none;padding-top:0;}
+  .ts-hist-group:last-child{padding-bottom:0;}
+  .ts-hist-group .ts-result-grid{margin-bottom:0;}
+  .ts-hist-title{font-size:.82rem;font-weight:600;color:var(--text);margin-bottom:6px;}
+  .ts-ch-title{font-size:.78rem;font-weight:600;color:var(--text-muted);margin:6px 0 4px;}
+  .ts-result-item{text-align:left;background:var(--surface-2,var(--surface));border:1px solid var(--border);border-radius:6px;padding:6px 8px;min-width:0;}
+  .ts-result-item .cmd-result-label{text-align:left;}
+  .ts-result-item .cmd-result-num{font-size:.82rem;text-align:left;word-break:break-all;}
+  #tsFfe4Log{display:none;margin-top:12px;}
+  #tsFfe4Log.show{display:block;}
   /* 控制点灯：4 通道 × C/B/T 的按钮网格（左列为通道名，后 3 列为 C/B/T 按钮） */
   .led-grid{display:grid;grid-template-columns:auto 1fr 1fr 1fr;gap:6px;align-items:center;margin-bottom:12px;}
   .led-grid .led-ch{font-size:.78rem;color:var(--text-muted);white-space:nowrap;padding-right:2px;}
@@ -995,6 +1021,65 @@
         </div>
         <div class="cmd-log" id="cmdLog" data-page-node-id="Zk824QzA3ff314kR3DlPc6"></div>
       </div>
+
+      <!-- 命令交互 (FFE4)：时间戳 0x23/0x24/0x25（排版参照 JNA_tools） -->
+      <div class="card collapsible" id="ffe4TsCard">
+        <div class="card-title">
+          <span>命令交互 (FFE4)</span>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <button class="btn btn-sm" id="btnTsLogToggle" type="button">显示日志</button>
+            <button class="btn btn-sm" id="btnClearTsLog" type="button">清空</button>
+            <span class="feature-badge locked" id="tsFfe4Badge">未就绪</span>
+          </div>
+        </div>
+        <div class="cmd-grid">
+          <!-- 读取当前时间 (FFE4 0x23) -->
+          <div class="cmd-card collapsed" id="tsReadCurrentCard">
+            <div class="cmd-card-title"><span>读取当前时间 (0x23)</span><span class="toggle-arrow">▾</span></div>
+            <div class="cmd-card-desc">经 FFE4 主指令 0x23 读取设备开机后毫秒数（应答 13B，<b>[8..11]</b> 为 uint32 大端）。</div>
+            <div class="cmd-card-actions">
+              <button class="btn btn-primary btn-sm" id="btnTsReadCurrent">读取当前时间 (0x23)</button>
+            </div>
+            <div class="cmd-result" id="resultTsCurrent"><div class="cmd-result-empty">等待操作...</div></div>
+          </div>
+
+          <!-- 写入时间 (FFE4 0x24) -->
+          <div class="cmd-card collapsed ts-write-card" id="tsWriteCard">
+            <div class="cmd-card-title"><span>写入时间 (0x24)</span><span class="toggle-arrow">▾</span></div>
+            <div class="cmd-card-desc">经 FFE4 主指令 0x24 写入绝对时间（Unix 秒，大端 4 字节）：可直接写当前时间，也可通过日历选择设定时间。写入成功后立即保存到 Flash；一次开机内仅允许写入一次，重复写入返回 F6 错误。</div>
+            <div class="cmd-card-actions ts-write-row">
+              <button class="btn btn-primary btn-sm" id="btnTsWriteNow" type="button">写入当前时间 (0x24)</button>
+              <span class="ts-write-divider"></span>
+              <label class="cmd-field">设定时间
+                <input type="datetime-local" step="1" id="tsAbsInput" class="cmd-input ts-datetime-input">
+              </label>
+              <button class="btn btn-primary btn-sm" id="btnTsSetAbs" type="button">写入设定时间 (0x24)</button>
+            </div>
+            <div class="cmd-result" id="resultTsWrite"><div class="cmd-result-empty">等待操作...</div></div>
+          </div>
+
+          <!-- 查询事件时间戳 (FFE4 0x25) -->
+          <div class="cmd-card collapsed ts-query-card" id="tsQueryCard">
+            <div class="cmd-card-title"><span>查询事件时间戳 (0x25)</span><span class="toggle-arrow">▾</span></div>
+            <div class="cmd-card-desc">经 FFE4 主指令 0x25 查询事件时间戳：绝对时间 + 开机/关机时间（四通道共用）+ 每通道的加样、测试结束、超时、故障时间（应答 87B）。</div>
+            <div class="cmd-card-actions">
+              <label class="cmd-field">来源
+                <select id="tsSourceSelect" class="raw-select">
+                  <option value="all" selected>全部</option>
+                  <option value="0">当前开机</option>
+                  <option value="1">前第 1 条</option>
+                  <option value="2">前第 2 条</option>
+                  <option value="3">前第 3 条</option>
+                  <option value="4">前第 4 条</option>
+                </select>
+              </label>
+              <button class="btn btn-primary btn-sm" id="btnTsQuery">查询事件时间戳 (0x25)</button>
+            </div>
+            <div class="cmd-result" id="resultTsQuery"><div class="cmd-result-empty">等待操作...</div></div>
+          </div>
+        </div>
+        <div class="cmd-log" id="tsFfe4Log"></div>
+      </div>
     </div>
   </div>
   </div>
@@ -1355,6 +1440,21 @@ const btnSerialClearData=document.getElementById('btnSerialClearData');
   // 与卡片所在通道保持一致（此前走 FFE2，与按钮位置不符，已按用户要求改为 FFE4）。
   const btnFfe4ClearData=document.getElementById('btnFfe4ClearData');
   const ffe4Controls=[ffe4ChannelSelect,btnFfe4QueryChannel,btnFfe4ClearData];
+  // 命令交互 (FFE4)：时间戳 0x23/0x24/0x25
+  const btnTsReadCurrent=document.getElementById('btnTsReadCurrent');
+  const tsAbsInput=document.getElementById('tsAbsInput');
+  const btnTsWriteNow=document.getElementById('btnTsWriteNow');
+  const btnTsSetAbs=document.getElementById('btnTsSetAbs');
+  const tsSourceSelect=document.getElementById('tsSourceSelect');
+  const btnTsQuery=document.getElementById('btnTsQuery');
+  const resultTsCurrent=document.getElementById('resultTsCurrent');
+  const resultTsWrite=document.getElementById('resultTsWrite');
+  const resultTsQuery=document.getElementById('resultTsQuery');
+  const tsFfe4Badge=document.getElementById('tsFfe4Badge');
+  const tsFfe4Log=document.getElementById('tsFfe4Log');
+  const btnTsLogToggle=document.getElementById('btnTsLogToggle');
+  const btnClearTsLog=document.getElementById('btnClearTsLog');
+  const tsControls=[btnTsReadCurrent,tsAbsInput,btnTsWriteNow,btnTsSetAbs,tsSourceSelect,btnTsQuery];
   // 解析数据 (FFE1)
   const btnFfe1Track=document.getElementById('btnFfe1Track');
   const ffe1Badge=document.getElementById('ffe1Badge');
@@ -1505,6 +1605,8 @@ const btnSerialClearData=document.getElementById('btnSerialClearData');
   let serialQueryBusy=false; // 串口批量全部查询进行中，防止重复触发
   let serialClearBusy=false; // 串口「清除数据」进行中（供 refreshSerialFeatureState 恢复按钮用）
   let bleFfe4QueryBusy=false; // BLE FFE4 单次/批量进行中
+  let tsFfe4Busy=false;       // 命令交互 (FFE4) 时间戳命令进行中
+  let tsFfe4SeqBusy=false;    // 0x25 全部来源顺序查询进行中（跨多条命令保持互斥）
   let qcRunning=false;
   // 每包 2 秒；4 包合计最多 8 秒（任意一包未在时限内到达就超时）
   const SERIAL_QUERY_TIMEOUT_MS=2000;      // 串口：单包 2s（设备响应快）
@@ -1882,6 +1984,12 @@ const btnSerialClearData=document.getElementById('btnSerialClearData');
     // FFE4 通道数据日志
     ffe4Log.innerHTML='';
     ffe4ChannelResult.textContent='';
+    // 命令交互 (FFE4) 时间戳
+    if(tsFfe4Log) tsFfe4Log.innerHTML='';
+    [resultTsCurrent,resultTsWrite,resultTsQuery].forEach(el=>{
+      if(el) el.innerHTML='<div class="cmd-result-empty">等待操作...</div>';
+    });
+    fillTsAbsNow();
     // 解析数据卡片（已合并进「命令交互 (FFE2)」）
     jncTableWrap.style.display='none';
     jncFieldsEmpty.style.display='block';
@@ -2010,12 +2118,19 @@ const btnSerialClearData=document.getElementById('btnSerialClearData');
     }
     // FFE4 通道数据查询：要求 FFE4 已发现 + 已连接；查询中禁用按钮
     const ffe4Ready=!!(ffe4Char && device && device.gatt.connected);
-    // 查询中禁用：BLE 路径用 bleFfe4QueryBusy（BLE 不再设 channelPendingQuery）
-    const ffe4Busy=!!(bleFfe4QueryBusy || (channelPendingQuery && channelPendingQuery.transport==='ble'));
+    // 查询中禁用：BLE 路径用 bleFfe4QueryBusy（BLE 不再设 channelPendingQuery），时间戳命令进行中同样禁用
+    const ffe4Busy=!!(bleFfe4QueryBusy || tsFfe4Busy || tsFfe4SeqBusy || (channelPendingQuery && channelPendingQuery.transport==='ble'));
     ffe4Controls.forEach(el=>{ el.disabled=!ffe4Ready || ffe4Busy; });
     if(ffe4Badge){
       ffe4Badge.className='feature-badge '+(ffe4Ready?'ready':'locked');
       ffe4Badge.textContent=ffe4Ready?(ffe4Busy?'查询中…':'已就绪'):'未就绪';
+    }
+    // 命令交互 (FFE4) 时间戳控件：同样依赖 FFE4 就绪；与通道查询互斥
+    const tsBusy=!!(tsFfe4Busy || tsFfe4SeqBusy || bleFfe4QueryBusy);
+    tsControls.forEach(el=>{ el.disabled=!ffe4Ready || tsBusy; });
+    if(tsFfe4Badge){
+      tsFfe4Badge.className='feature-badge '+(ffe4Ready?'ready':'locked');
+      tsFfe4Badge.textContent=ffe4Ready?(tsBusy?'执行中…':'已就绪'):'未就绪';
     }
   }
 
@@ -3282,6 +3397,285 @@ const btnSerialClearData=document.getElementById('btnSerialClearData');
     }finally{
       btnFfe4ClearData.textContent='清除数据';
       btnFfe4ClearData.disabled=false;
+    }
+  }
+
+  // ==== 命令交互 (FFE4)：时间戳 0x23/0x24/0x25（交互参照 JNA_tools，协议为 JNC 4 通道 87B） ====
+  // 帧格式：[5B 0D 0A len main data... 5D]，len = 6 + data 长度
+  function buildFfe4TsFrame(mainCmd, dataArr=[]){
+    return new Uint8Array([0x5B,0x0D,0x0A,6+dataArr.length,mainCmd,...dataArr,0x5D]);
+  }
+
+  function ffe4TsReadU32(bytes, off){
+    return ((bytes[off]<<24)|(bytes[off+1]<<16)|(bytes[off+2]<<8)|bytes[off+3])>>>0;
+  }
+
+  // 在 FFE4 读回的 237B 应答里定位一帧：按帧内长度字段 len 校验帧尾（错误帧 len=8）
+  function findFfe4TsFrame(bytes, mainCmd){
+    for(let i=0; i+7<=bytes.length; i++){
+      if(bytes[i]!==0x5B || bytes[i+1]!==0x0D || bytes[i+2]!==0x0A) continue;
+      if(bytes[i+4]!==mainCmd) continue;
+      const len=bytes[i+3];
+      if(len<8 || i+len>bytes.length) continue;
+      if(bytes[i+len-1]!==0x5D) continue;
+      return bytes.slice(i, i+len);
+    }
+    return null;
+  }
+
+  function parseFfe4TsCurrentTime(bytes){
+    const frame=findFfe4TsFrame(bytes,0x23);
+    if(!frame || frame.length<13) return null;
+    return {ms:ffe4TsReadU32(frame,8), frame};
+  }
+
+  function parseFfe4TsSetAbsResp(bytes){
+    const frame=findFfe4TsFrame(bytes,0x24);
+    if(!frame) return null;
+    return {ok:frame[5]===0x12 && frame[6]===0x01, isError:frame[5]===0xFF, errCode:frame[6], frame};
+  }
+
+  const FFE4_TS_EVENT_FRAME_LEN=87;
+  function parseFfe4TsEventTime(bytes){
+    const frame=findFfe4TsFrame(bytes,0x25);
+    if(!frame) return null;
+    if(frame.length!==FFE4_TS_EVENT_FRAME_LEN){
+      if(frame[5]===0xFF) return {isError:true, errCode:frame[6], frame};
+      return null;
+    }
+    const validMask=ffe4TsReadU32(frame,6);
+    const absTime=ffe4TsReadU32(frame,10);
+    const bootMs=ffe4TsReadU32(frame,14);
+    const shutdownMs=ffe4TsReadU32(frame,18);
+    const channels=[];
+    for(let ch=0; ch<4; ch++){
+      const row=[];
+      for(let f=0; f<4; f++) row.push(ffe4TsReadU32(frame, 22+(ch*4+f)*4));
+      channels.push(row);
+    }
+    return {source:frame[5], validMask, absTime, bootMs, shutdownMs, channels, frame};
+  }
+
+  // 命令交互 (FFE4) 时间戳专用日志（写入本卡片内的 #tsFfe4Log，不混入通道数据查询日志）
+  function logTs(direction, value){
+    const now=new Date();
+    const ts=now.toLocaleTimeString('zh-CN',{hour12:false})+'.'+String(now.getMilliseconds()).padStart(3,'0');
+    const line='['+direction+' @ '+ts+'] '+value;
+    const div=document.createElement('div');
+    div.className='log-line log-'+logCategory(direction);
+    div.textContent=line;
+    if(tsFfe4Log){ tsFfe4Log.appendChild(div); tsFfe4Log.scrollTop=tsFfe4Log.scrollHeight; }
+    if(/失败|异常|超时|错误/.test(direction)) console.error('[FFE4] '+direction+' @ '+ts+':', value);
+    else if(direction==='发送') console.info('[FFE4] '+direction+' @ '+ts+':', value);
+    else console.log('[FFE4] '+direction+' @ '+ts+':', value);
+  }
+
+  // 发送一条 FFE4 时间戳命令：写请求帧 → 等 FFE4_QUERY_DELAY_MS → 读应答并解析（未命中每 100ms 重读直到超时）
+  async function tsFfe4RunCommand(frame, parser, timeoutMs=2000){
+    if(!ffe4Char || !device || !device.gatt.connected) throw new Error('FFE4 未就绪');
+    if(tsFfe4Busy || bleFfe4QueryBusy || serialQueryBusy) throw new Error('FFE4 忙，请稍候');
+    if(!ffe4Char.properties || !ffe4Char.properties.read) throw new Error('FFE4 不支持 read');
+    tsFfe4Busy=true;
+    refreshFeatureState();
+    try{
+      logTs('发送', frameToHex(frame));
+      await writeBleGatt(ffe4Char, frame.buffer, 'FFE4 发送', logTs);
+      await new Promise(r=>setTimeout(r, FFE4_QUERY_DELAY_MS));
+      const t0=Date.now();
+      while(Date.now()-t0<timeoutMs){
+        if(!ffe4Char || !device || !device.gatt.connected) throw new Error('设备已断开');
+        let dv=null;
+        try{
+          dv=await readBleGatt(ffe4Char, 'FFE4 读取', logTs);
+        }catch(err){
+          logTs('读取失败', err.message);
+          if(!ffe4Char || !device || !device.gatt.connected) throw err;
+          await sleep(100);
+          continue;
+        }
+        const bytes=new Uint8Array(dv.buffer.slice(dv.byteOffset, dv.byteOffset+dv.byteLength));
+        const found=parser(bytes);
+        if(found){
+          logTs('接收', frameToHex(found.frame));
+          return found;
+        }
+        await sleep(100);
+      }
+      logTs('超时', 'FFE4 命令响应超时');
+      return null;
+    }finally{
+      tsFfe4Busy=false;
+      refreshFeatureState();
+    }
+  }
+
+  function tsPad2(n){ return String(n).padStart(2,'0'); }
+  function formatTsLocal(sec){
+    const d=new Date(sec*1000);
+    if(isNaN(d.getTime())) return '--';
+    return d.getFullYear()+'-'+tsPad2(d.getMonth()+1)+'-'+tsPad2(d.getDate())+' '+
+      tsPad2(d.getHours())+':'+tsPad2(d.getMinutes())+':'+tsPad2(d.getSeconds());
+  }
+  function formatTsDurationMs(ms){
+    const total=Math.max(0, Math.floor(ms/1000));
+    const h=Math.floor(total/3600), m=Math.floor((total%3600)/60), s=total%60;
+    return h+'h '+tsPad2(m)+'m '+tsPad2(s)+'s ('+ms+' ms)';
+  }
+  function fillTsAbsNow(){
+    if(!tsAbsInput) return;
+    const d=new Date();
+    tsAbsInput.value=d.getFullYear()+'-'+tsPad2(d.getMonth()+1)+'-'+tsPad2(d.getDate())+'T'+
+      tsPad2(d.getHours())+':'+tsPad2(d.getMinutes())+':'+tsPad2(d.getSeconds());
+  }
+  function tsResultItem(label, value){
+    return '<div class="ts-result-item"><div class="cmd-result-label">'+Utils.escapeHtml(label)+'</div>'+
+      '<div class="cmd-result-num">'+Utils.escapeHtml(value)+'</div></div>';
+  }
+  function tsShowResult(resultEl, type, message, extraHtml=''){
+    if(!resultEl) return;
+    resultEl.innerHTML='<div class="cmd-result-status '+type+'">'+Utils.escapeHtml(message)+'</div>'+(extraHtml||'');
+  }
+
+  async function readTsCurrentTime(){
+    if(!ffe4Char){ tsShowResult(resultTsCurrent,'err','FFE4 未就绪'); return; }
+    tsShowResult(resultTsCurrent,'info','读取当前时间中...');
+    const frame=buildFfe4TsFrame(0x23,[0,0,0]);
+    try{
+      const r=await tsFfe4RunCommand(frame,parseFfe4TsCurrentTime);
+      if(!r){ tsShowResult(resultTsCurrent,'err','读取当前时间超时/无有效帧'); return; }
+      tsShowResult(resultTsCurrent,'ok','当前时间（开机后）',
+        '<div class="ts-result-grid">'+tsResultItem('毫秒值', String(r.ms))+tsResultItem('时长', formatTsDurationMs(r.ms))+'</div>');
+    }catch(err){
+      tsShowResult(resultTsCurrent,'err','读取失败：'+((err&&err.message)||err));
+    }
+  }
+
+  async function sendTsAbsTime(sec, sourceLabel, resultEl){
+    if(!ffe4Char){ tsShowResult(resultEl,'err','FFE4 未就绪'); return; }
+    if(!Number.isFinite(sec) || sec<0){ tsShowResult(resultEl,'err','时间格式无效'); return; }
+    if(sec>0xFFFFFFFF){ tsShowResult(resultEl,'err','时间超出 uint32 范围'); return; }
+    const frame=buildFfe4TsFrame(0x24,[(sec>>>24)&0xFF,(sec>>>16)&0xFF,(sec>>>8)&0xFF,sec&0xFF]);
+    tsShowResult(resultEl,'info','写入'+sourceLabel+'中...');
+    try{
+      const r=await tsFfe4RunCommand(frame,parseFfe4TsSetAbsResp);
+      if(!r){ tsShowResult(resultEl,'err','写入'+sourceLabel+'超时/无有效响应'); return; }
+      if(!r.ok){
+        if(r.isError && r.errCode===0xF6){
+          tsShowResult(resultEl,'err','写入失败：本次开机已写入过绝对时间，不能重复写入（F6）');
+        }else if(r.isError){
+          tsShowResult(resultEl,'err','写入失败：设备返回错误 0x'+r.errCode.toString(16).toUpperCase().padStart(2,'0'));
+        }else{
+          tsShowResult(resultEl,'err','写入失败');
+        }
+        return;
+      }
+      tsShowResult(resultEl,'ok',sourceLabel+'写入成功',
+        '<div class="ts-result-grid">'+tsResultItem('Unix 秒', String(sec))+tsResultItem('本地时间', formatTsLocal(sec))+'</div>');
+    }catch(err){
+      tsShowResult(resultEl,'err','写入失败：'+((err&&err.message)||err));
+    }
+  }
+
+  async function writeTsCurrentTime(){
+    await sendTsAbsTime(Math.floor(Date.now()/1000), '当前时间', resultTsWrite);
+  }
+
+  async function writeTsSetTime(){
+    const val=tsAbsInput ? tsAbsInput.value : '';
+    if(!val){ tsShowResult(resultTsWrite,'err','请先选择设定时间'); return; }
+    const sec=Math.floor(new Date(val).getTime()/1000);
+    await sendTsAbsTime(sec, '设定时间', resultTsWrite);
+  }
+
+  const TS_EVENT_CH_FIELD_NAMES=['加样时间','测试结束时间','超时时间','故障时间'];
+  const TS_EVENT_SOURCE_LABELS=['当前开机','前第 1 条','前第 2 条','前第 3 条','前第 4 条'];
+
+  function renderTsEventPayload(r){
+    let html='<div class="ts-result-grid">';
+    let validCount=0;
+    const absOk=((r.validMask & 1)===1) && r.absTime!==0xFFFFFFFF;
+    let absText='-- (未生效)';
+    if(absOk){ validCount++; absText=formatTsLocal(r.absTime)+' ('+r.absTime+' s)'; }
+    html+=tsResultItem('绝对时间', absText);
+    const bootOk=((r.validMask>>1)&1)===1 && r.bootMs!==0xFFFFFFFF;
+    let bootText='-- (未生效)';
+    if(bootOk){ validCount++; bootText=formatTsDurationMs(r.bootMs); }
+    html+=tsResultItem('开机时间', bootText);
+    const offOk=((r.validMask>>2)&1)===1 && r.shutdownMs!==0xFFFFFFFF;
+    let offText='-- (未生效)';
+    if(offOk){ validCount++; offText=formatTsDurationMs(r.shutdownMs); }
+    html+=tsResultItem('关机时间', offText);
+    html+='</div>';
+    for(let ch=0; ch<4; ch++){
+      html+='<div class="ts-ch-title">通道 '+(ch+1)+'</div><div class="ts-result-grid">';
+      for(let f=0; f<4; f++){
+        const v=r.channels[ch][f];
+        const bit=3+ch*4+f;
+        const ok=((r.validMask>>bit)&1)===1 && v!==0xFFFFFFFF;
+        let text='-- (未生效)';
+        if(ok){ validCount++; text=formatTsDurationMs(v); }
+        html+=tsResultItem(TS_EVENT_CH_FIELD_NAMES[f], text);
+      }
+      html+='</div>';
+    }
+    const srcLabel=TS_EVENT_SOURCE_LABELS[r.source]||('来源 '+r.source);
+    const maskText='0x'+r.validMask.toString(16).toUpperCase().padStart(8,'0');
+    return {html, validCount, title: srcLabel+' · 有效 '+validCount+'/19 · 位图 '+maskText};
+  }
+
+  async function queryTsEventTimes(){
+    if(!ffe4Char){ tsShowResult(resultTsQuery,'err','FFE4 未就绪'); return; }
+    if(tsFfe4SeqBusy || tsFfe4Busy || bleFfe4QueryBusy){ tsShowResult(resultTsQuery,'err','FFE4 忙，请稍候'); return; }
+    const selected=tsSourceSelect ? tsSourceSelect.value : 'all';
+    const allMode=selected==='all';
+    const sources=allMode?[0,1,2,3,4]:[parseInt(selected,10)||0];
+    tsFfe4SeqBusy=true;
+    refreshFeatureState();
+    tsShowResult(resultTsQuery,'info', allMode?'准备依次查询 5 条事件时间戳...':'查询事件时间戳中...');
+    try{
+      const results=[];
+      for(let idx=0; idx<sources.length; idx++){
+        const source=sources[idx];
+        if(allMode){
+          tsShowResult(resultTsQuery,'info','正在查询全部（'+(idx+1)+'/5）：'+TS_EVENT_SOURCE_LABELS[source]+'...');
+        }
+        const frame=buildFfe4TsFrame(0x25,[source&0xFF,0,0]);
+        let r=null;
+        let errMsg='';
+        try{
+          r=await tsFfe4RunCommand(frame,parseFfe4TsEventTime);
+          if(!r) errMsg='超时/无有效帧';
+          else if(r.isError) errMsg='设备返回错误 0x'+r.errCode.toString(16).toUpperCase().padStart(2,'0');
+        }catch(err){
+          errMsg=String((err&&err.message)||err);
+        }
+        results.push({source, r:(r && !r.isError)?r:null, errMsg});
+      }
+      if(!allMode){
+        const item=results[0];
+        if(!item.r){ tsShowResult(resultTsQuery,'err','查询事件时间戳失败：'+item.errMsg); return; }
+        const payload=renderTsEventPayload(item.r);
+        tsShowResult(resultTsQuery, payload.validCount?'ok':'info', payload.title, payload.html);
+        return;
+      }
+      let html='';
+      let okCount=0;
+      for(const item of results){
+        const label=TS_EVENT_SOURCE_LABELS[item.source]||('来源 '+item.source);
+        if(item.r){
+          okCount++;
+          const payload=renderTsEventPayload(item.r);
+          html+='<div class="ts-hist-group"><div class="ts-hist-title">'+Utils.escapeHtml(payload.title)+'</div>'+payload.html+'</div>';
+        }else{
+          html+='<div class="ts-hist-group"><div class="ts-hist-title">'+Utils.escapeHtml(label)+'</div>'+
+            '<div class="cmd-result-status err">'+Utils.escapeHtml('读取失败：'+item.errMsg)+'</div></div>';
+        }
+      }
+      const summary='全部查询完成 · 成功 '+okCount+'/'+results.length;
+      tsShowResult(resultTsQuery, okCount===results.length?'ok':(okCount?'info':'err'), summary, html);
+    }finally{
+      tsFfe4SeqBusy=false;
+      refreshFeatureState();
     }
   }
 
@@ -5541,6 +5935,20 @@ const btnSerialClearData=document.getElementById('btnSerialClearData');
     btnFfe4LogToggle.textContent=willShow?'隐藏日志':'显示日志';
     if(willShow) ffe4Log.scrollTop=ffe4Log.scrollHeight; // 展开时直接滚到最新一条
   });
+
+  // 命令交互 (FFE4) 时间戳：按钮事件 / 日志开关
+  if(btnTsReadCurrent) btnTsReadCurrent.addEventListener('click', readTsCurrentTime);
+  if(btnTsWriteNow) btnTsWriteNow.addEventListener('click', writeTsCurrentTime);
+  if(btnTsSetAbs) btnTsSetAbs.addEventListener('click', writeTsSetTime);
+  if(btnTsQuery) btnTsQuery.addEventListener('click', queryTsEventTimes);
+  if(btnTsLogToggle) btnTsLogToggle.addEventListener('click',()=>{
+    const willShow=!tsFfe4Log.classList.contains('show');
+    tsFfe4Log.classList.toggle('show',willShow);
+    btnTsLogToggle.textContent=willShow?'隐藏日志':'显示日志';
+    if(willShow) tsFfe4Log.scrollTop=tsFfe4Log.scrollHeight;
+  });
+  if(btnClearTsLog) btnClearTsLog.addEventListener('click',()=>{ tsFfe4Log.innerHTML=''; });
+  fillTsAbsNow();
 
   // 串口日志窗口开关（默认隐藏）
   btnSerialLogToggle.addEventListener('click',()=>{
