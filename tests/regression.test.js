@@ -172,3 +172,11 @@ test('every refresh button deletes only JNx caches', () => {
     assert.match(source, /keys\.filter\(k => k\.startsWith\('jnx-tools-'\)\)\.map\(k => caches\.delete\(k\)\)/, file);
   }
 });
+
+test('JNA pages discover nameless devices by FFE0 service by default', () => {
+  for (const file of ['JNA_tools.html', 'JNA_mini.html', 'JNA_Plus_Tool.html', 'JNB_Tool.html', 'JNC_tools.html', 'ble_analysis.html']) {
+    const source = fs.readFileSync(path.join(root, file), 'utf8');
+    assert.match(source, /<input type="checkbox" id="serviceFilter" checked>/, file);
+    assert.match(source, /if\(serviceFilter\.checked\)\{[\s\S]*?options\.filters=\[\{services:\[FFE0_SERVICE\]\}\];/, file);
+  }
+});

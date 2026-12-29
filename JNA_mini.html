@@ -135,6 +135,9 @@
   }
   .name-filter input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft);}
   .name-filter input::placeholder{color:var(--text-light);}
+  .name-filter input:disabled{opacity:.5;cursor:not-allowed;}
+  .service-filter{display:inline-flex;align-items:center;gap:5px;font-size:.825rem;color:var(--text-muted);white-space:nowrap;cursor:pointer;user-select:none;}
+  .service-filter input{margin:0;accent-color:var(--accent);cursor:pointer;}
   .status-badge{
     display:inline-flex;align-items:center;gap:6px;padding:5px 14px;border-radius:20px;
     font-size:.825rem;font-weight:500;
@@ -520,6 +523,10 @@
       <label for="nameFilter">名称过滤</label>
       <input type="text" id="nameFilter" placeholder="设备名前缀，如 JNA" value="JNA" autocomplete="off">
     </div>
+    <label class="service-filter" title="勾选后忽略名称过滤，只显示广播 FFE0 服务的设备。JNA 不广播名称，必须用此模式才能被发现。">
+      <input type="checkbox" id="serviceFilter" checked>
+      按 FFE0 服务查找（含无名 JNA）
+    </label>
     <div class="status-badge disconnected" id="bleStatus">
       <span class="status-dot"></span><span id="bleStatusText">未连接</span>
     </div>
@@ -880,6 +887,13 @@ const Utils = {
   const btnClearLog=document.getElementById('btnClearLog');
   const btnExportLog=document.getElementById('btnExportLog');
   const nameFilter=document.getElementById('nameFilter');
+  const serviceFilter=document.getElementById('serviceFilter');
+  const syncNameFilterState=()=>{
+    nameFilter.disabled=serviceFilter.checked;
+    nameFilter.title=serviceFilter.checked?'已按 FFE0 服务查找，忽略名称过滤':'';
+  };
+  serviceFilter.addEventListener('change',syncNameFilterState);
+  syncNameFilterState();
   const jnaFields=document.getElementById('jnaFields');
   const jnaFieldsEmpty=document.getElementById('jnaFieldsEmpty');
   const fieldEls={};
@@ -1068,7 +1082,10 @@ const Utils = {
     const keyword=nameFilter.value.trim();
     // 使用 namePrefix 过滤：浏览器弹窗只显示名称以关键字开头的设备
     const options={optionalServices:COMMON_SERVICES};
-    if(keyword){
+    if(serviceFilter.checked){
+      // 显式切换为按 FFE0 服务查找：JNA 不广播名称，namePrefix 匹配不到它
+      options.filters=[{services:[FFE0_SERVICE]}];
+    }else if(keyword){
       options.filters=[{namePrefix:keyword}];
     }else{
       // 没写过滤名：仍要求设备必须有名字（无名设备不会出现在选择窗里）
