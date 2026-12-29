@@ -832,7 +832,7 @@
               <span class="toggle-arrow">▾</span>
             </div>
             <div class="raw-card-body">
-              <div class="raw-desc">经 FFE4 通道发送主指令 0x05（读取 FLASH）或 0x15（读取内存）/ 从指令 0x01，逐线读取 4 段原始数据（每段 231/232 字节，协议图为 116 个 u16，高位在前），合并为 464 点曲线（当前固件 460 点）；起始窗固定，拖动结尾位置实时重算结果。</div>
+              <div class="raw-desc">经 FFE4 通道发送主指令 0x05（读取 FLASH）或 0x15（读取加样前数据）/ 从指令 0x01，逐线读取 4 段原始数据（每段 231/232 字节，协议图为 116 个 u16，高位在前），合并为 464 点曲线（当前固件 460 点）；起始窗固定，拖动结尾位置实时重算结果。</div>
               <div class="raw-toolbar">
                 <label class="raw-field">通道
                   <select id="rawLineSelect" class="raw-select">
@@ -843,7 +843,7 @@
                   </select>
                 </label>
                 <button class="btn btn-primary btn-sm" id="btnRawQuery">读取FLASH</button>
-                <button class="btn btn-primary btn-sm" id="btnRawMemQuery">读取内存</button>
+                <button class="btn btn-primary btn-sm" id="btnRawMemQuery">读取加样前</button>
                 <button class="btn btn-sm" id="btnRawCopy" disabled>复制数据</button>
                 <button class="btn btn-sm" id="btnRawClear" disabled>清空</button>
                 <span class="raw-status" id="rawStatus">等待读取…</span>
