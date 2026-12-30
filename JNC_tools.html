@@ -339,9 +339,6 @@
   }
   .name-filter input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft);}
   .name-filter input::placeholder{color:var(--text-light);}
-  .name-filter input:disabled{opacity:.5;cursor:not-allowed;}
-  .service-filter{display:inline-flex;align-items:center;gap:5px;font-size:.825rem;color:var(--text-muted);white-space:nowrap;cursor:pointer;user-select:none;}
-  .service-filter input{margin:0;accent-color:var(--accent);cursor:pointer;}
   .timeout-label{font-size:.825rem;color:var(--text-muted);white-space:nowrap;}
   .timeout-input{
     padding:4px 8px;border-radius:8px;border:1.5px solid var(--border);background:var(--surface);
@@ -702,10 +699,6 @@
       <label for="nameFilter" data-page-node-id="WHd2mfyCFItyc0C8EzZa3D">名称过滤</label>
       <input type="text" id="nameFilter" placeholder="设备名前缀，如 JNC" value="JNC" autocomplete="off" data-page-node-id="i6UOklFb56YkRHo4KaURRs">
     </div>
-    <label class="service-filter" title="勾选后忽略名称过滤，只显示广播 FFE0 服务的设备。JNA 不广播名称，必须用此模式才能被发现。">
-      <input type="checkbox" id="serviceFilter" checked>
-      按 FFE0 服务查找（含无名 JNA）
-    </label>
     <div class="status-badge disconnected" id="bleStatus" data-page-node-id="JsgfAQpsHLrFvpdvFfA7B9">
       <span class="status-dot" data-page-node-id="FjWfLyAZwgF1VxZkDfe9vU"></span><span id="bleStatusText" data-page-node-id="VIQzoqcjR6UyiGfyc0nSlQ">未连接</span>
     </div>
@@ -1365,13 +1358,6 @@ const Utils = {
   const btnClearLog=document.getElementById('btnClearLog');
   const btnExportLog=document.getElementById('btnExportLog');
   const nameFilter=document.getElementById('nameFilter');
-  const serviceFilter=document.getElementById('serviceFilter');
-  const syncNameFilterState=()=>{
-    nameFilter.disabled=serviceFilter.checked;
-    nameFilter.title=serviceFilter.checked?'已按 FFE0 服务查找，忽略名称过滤':'';
-  };
-  serviceFilter.addEventListener('change',syncNameFilterState);
-  syncNameFilterState();
   const jncTableWrap=document.getElementById('jncTableWrap');
   const jncTableBody=document.getElementById('jncTableBody');
   const jncFieldsEmpty=document.getElementById('jncFieldsEmpty');
@@ -1710,10 +1696,7 @@ const btnSerialClearData=document.getElementById('btnSerialClearData');
     syncConnectButtons();
     const keyword=nameFilter.value.trim();
     const options={optionalServices:COMMON_SERVICES};
-    if(serviceFilter.checked){
-      // 显式切换为按 FFE0 服务查找：JNA 不广播名称，namePrefix 匹配不到它
-      options.filters=[{services:[FFE0_SERVICE]}];
-    }else if(keyword){
+    if(keyword){
       options.filters=[{namePrefix:keyword}];
     }else{
       // 没写过滤名：仍要求设备必须有名字（无名设备不会出现在选择窗里）

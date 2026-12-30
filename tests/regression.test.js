@@ -174,9 +174,39 @@ test('every refresh button deletes only JNx caches', () => {
 });
 
 test('JNA pages discover nameless devices by FFE0 service by default', () => {
-  for (const file of ['JNA_tools.html', 'JNA_mini.html', 'JNA_Plus_Tool.html', 'JNB_Tool.html', 'JNC_tools.html', 'ble_analysis.html']) {
+  for (const file of ['JNA_tools.html', 'JNA_mini.html', 'JNA_Plus_Tool.html', 'ble_analysis.html']) {
     const source = fs.readFileSync(path.join(root, file), 'utf8');
     assert.match(source, /<input type="checkbox" id="serviceFilter" checked>/, file);
     assert.match(source, /if\(serviceFilter\.checked\)\{[\s\S]*?options\.filters=\[\{services:\[FFE0_SERVICE\]\}\];/, file);
+  }
+});
+
+test('JNB and JNC discover devices by Bluetooth name prefix', async () => {
+  for (const [file, prefix] of [['JNB_Tool.html', 'JNB'], ['JNC_tools.html', 'JNC']]) {
+    const source = fs.readFileSync(path.join(root, file), 'utf8');
+    assert.doesNotMatch(source, /id="serviceFilter"/, file);
+    const nameFilter = { value: source.match(/id="nameFilter"[^>]*value="([^"]*)"/)[1] };
+    const services = source.match(/const FFE0_SERVICE=[\s\S]*?const COMMON_SERVICES=[^;]+;/)[0];
+    const connect = source.match(/const NAMED_DEVICE_FILTERS=[\s\S]*?btnConnect\.addEventListener[\s\S]*?^  \}\);/m)[0];
+    let click, options;
+    vm.runInNewContext(services + '\n' + connect, {
+      nameFilter, connecting: false, device: null, server: null,
+      btnConnect: { addEventListener(event, fn) { if (event === 'click') click = fn; } },
+      syncConnectButtons() {}, setStatus() {}, showBleNotice() {},
+      navigator: { bluetooth: { async requestDevice(request) {
+        options = structuredClone(request);
+        throw new DOMException('Cancelled', 'NotFoundError');
+      } } },
+    });
+    await click();
+    assert.deepEqual(options.filters, [{ namePrefix: prefix }], file);
+    assert.ok(options.optionalServices.includes('0000ffe0-0000-1000-8000-00805f9b34fb'), file);
+    nameFilter.value = '  Custom-  ';
+    await click();
+    assert.deepEqual(options.filters, [{ namePrefix: 'Custom-' }], file);
+    nameFilter.value = '  ';
+    await click();
+    assert.ok(options.filters.some(filter => filter.namePrefix === 'J'), file);
+    assert.ok(options.filters.every(filter => filter.namePrefix && !filter.services), file);
   }
 });

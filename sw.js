@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'jnx-tools-';
-const CACHE_NAME = 'jnx-tools-v2-130';
+const CACHE_NAME = 'jnx-tools-v2-131';
 const ASSETS = [
   './',
   './index.html',
